@@ -297,6 +297,8 @@ struct StyleSettings {
     var exportFormat: ExportFormat = .png
     var exportScale: ExportScale = .twoX
     var autoCopyAfterSnap: Bool = false
+    /// Optional Quick Save directory path: when set, `⌘S` / `Save PNG` writes immediately without a Save dialog.
+    var quickSaveFolderPath: String? = nil
 
     mutating func resetLayout() {
         padding = 0

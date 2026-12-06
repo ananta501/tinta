@@ -1,13 +1,86 @@
 import AppKit
 import Carbon
 
-/// Registers system-wide global hotkeys (`⌥⇧4` Snap Area, `⌥⇧5` Snap Window) using Apple's Carbon `RegisterEventHotKey` API.
-/// Requires ZERO Accessibility permissions and works from any foreground app on macOS.
+/// Represents a configurable global macOS shortcut using Carbon virtual keyCode + modifier flags.
+struct HotKeySpec: Codable, Equatable, Sendable {
+    var keyCode: UInt32
+    var carbonModifiers: UInt32
+    var displayLabel: String
+
+    static let defaultSnapArea = HotKeySpec(
+        keyCode: UInt32(kVK_ANSI_4),
+        carbonModifiers: UInt32(optionKey | shiftKey),
+        displayLabel: "⌥⇧4"
+    )
+
+    static let defaultSnapWindow = HotKeySpec(
+        keyCode: UInt32(kVK_ANSI_5),
+        carbonModifiers: UInt32(optionKey | shiftKey),
+        displayLabel: "⌥⇧5"
+    )
+
+    static func from(event: NSEvent) -> HotKeySpec? {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        var carbonMods: UInt32 = 0
+        var label = ""
+        if flags.contains(.control) { carbonMods |= UInt32(controlKey); label += "⌃" }
+        if flags.contains(.option)  { carbonMods |= UInt32(optionKey);  label += "⌥" }
+        if flags.contains(.shift)   { carbonMods |= UInt32(shiftKey);   label += "⇧" }
+        if flags.contains(.command) { carbonMods |= UInt32(cmdKey);     label += "⌘" }
+
+        // Require at least one modifier key so normal typing is never captured globally
+        guard carbonMods != 0 else { return nil }
+        guard let keyName = keyDisplayName(for: event.keyCode, characters: event.charactersIgnoringModifiers) else {
+            return nil
+        }
+        return HotKeySpec(keyCode: UInt32(event.keyCode), carbonModifiers: carbonMods, displayLabel: label + keyName)
+    }
+
+    private static func keyDisplayName(for keyCode: UInt16, characters: String?) -> String? {
+        switch Int(keyCode) {
+        case kVK_ANSI_0: return "0"
+        case kVK_ANSI_1: return "1"
+        case kVK_ANSI_2: return "2"
+        case kVK_ANSI_3: return "3"
+        case kVK_ANSI_4: return "4"
+        case kVK_ANSI_5: return "5"
+        case kVK_ANSI_6: return "6"
+        case kVK_ANSI_7: return "7"
+        case kVK_ANSI_8: return "8"
+        case kVK_ANSI_9: return "9"
+        case kVK_F1: return "F1"
+        case kVK_F2: return "F2"
+        case kVK_F3: return "F3"
+        case kVK_F4: return "F4"
+        case kVK_F5: return "F5"
+        case kVK_F6: return "F6"
+        case kVK_F7: return "F7"
+        case kVK_F8: return "F8"
+        case kVK_F9: return "F9"
+        case kVK_F10: return "F10"
+        case kVK_F11: return "F11"
+        case kVK_F12: return "F12"
+        case kVK_Space: return "Space"
+        case kVK_Escape, kVK_Return, kVK_Delete, kVK_Tab: return nil
+        default:
+            if let ch = characters?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
+               ch.count == 1 {
+                return ch
+            }
+            return nil
+        }
+    }
+}
+
+/// Registers customizable system-wide global hotkeys (default `⌥⇧4` Snap Area, `⌥⇧5` Snap Window)
+/// using Apple's Carbon `RegisterEventHotKey` API. Requires ZERO Accessibility permissions.
 @MainActor
-final class GlobalHotKeyManager {
+final class GlobalHotKeyManager: ObservableObject {
     static let shared = GlobalHotKeyManager()
 
-    private let storageKey = "tinta.globalHotKeysEnabled.v1"
+    private let enabledStorageKey = "tinta.globalHotKeysEnabled.v1"
+    private let areaSpecStorageKey = "tinta.hotKey.snapArea.v1"
+    private let windowSpecStorageKey = "tinta.hotKey.snapWindow.v1"
     private let signature: OSType = 0x5449_4E54 // 'TINT'
     private var eventHandlerRef: EventHandlerRef?
     private var snapAreaHotKeyRef: EventHotKeyRef?
@@ -15,14 +88,25 @@ final class GlobalHotKeyManager {
 
     var onSnapAreaTriggered: (() -> Void)?
     var onSnapWindowTriggered: (() -> Void)?
+    var onConfigurationChanged: (() -> Void)?
 
-    private(set) var isEnabled: Bool = true
+    @Published private(set) var isEnabled: Bool = true
+    @Published private(set) var snapAreaSpec: HotKeySpec = .defaultSnapArea
+    @Published private(set) var snapWindowSpec: HotKeySpec = .defaultSnapWindow
 
     private init() {
-        if UserDefaults.standard.object(forKey: storageKey) != nil {
-            self.isEnabled = UserDefaults.standard.bool(forKey: storageKey)
+        if UserDefaults.standard.object(forKey: enabledStorageKey) != nil {
+            self.isEnabled = UserDefaults.standard.bool(forKey: enabledStorageKey)
         } else {
             self.isEnabled = true
+        }
+        if let data = UserDefaults.standard.data(forKey: areaSpecStorageKey),
+           let decoded = try? JSONDecoder().decode(HotKeySpec.self, from: data) {
+            self.snapAreaSpec = decoded
+        }
+        if let data = UserDefaults.standard.data(forKey: windowSpecStorageKey),
+           let decoded = try? JSONDecoder().decode(HotKeySpec.self, from: data) {
+            self.snapWindowSpec = decoded
         }
     }
 
@@ -68,34 +152,55 @@ final class GlobalHotKeyManager {
 
     func setEnabled(_ enabled: Bool) {
         isEnabled = enabled
-        UserDefaults.standard.set(enabled, forKey: storageKey)
+        UserDefaults.standard.set(enabled, forKey: enabledStorageKey)
         if enabled {
             registerHotKeys()
         } else {
             unregisterHotKeys()
         }
+        onConfigurationChanged?()
+    }
+
+    func setSnapAreaSpec(_ spec: HotKeySpec) {
+        snapAreaSpec = spec
+        if let data = try? JSONEncoder().encode(spec) {
+            UserDefaults.standard.set(data, forKey: areaSpecStorageKey)
+        }
+        if isEnabled { registerHotKeys() }
+        onConfigurationChanged?()
+    }
+
+    func setSnapWindowSpec(_ spec: HotKeySpec) {
+        snapWindowSpec = spec
+        if let data = try? JSONEncoder().encode(spec) {
+            UserDefaults.standard.set(data, forKey: windowSpecStorageKey)
+        }
+        if isEnabled { registerHotKeys() }
+        onConfigurationChanged?()
+    }
+
+    func resetToDefaults() {
+        setSnapAreaSpec(.defaultSnapArea)
+        setSnapWindowSpec(.defaultSnapWindow)
     }
 
     private func registerHotKeys() {
         unregisterHotKeys()
-        let modifiers = UInt32(optionKey | shiftKey)
 
-        // ⌥⇧4 (kVK_ANSI_4 = 0x15) -> Snap Area / Space for Window
         let areaID = EventHotKeyID(signature: signature, id: 1)
         RegisterEventHotKey(
-            UInt32(kVK_ANSI_4),
-            modifiers,
+            snapAreaSpec.keyCode,
+            snapAreaSpec.carbonModifiers,
             areaID,
             GetApplicationEventTarget(),
             0,
             &snapAreaHotKeyRef
         )
 
-        // ⌥⇧5 (kVK_ANSI_5 = 0x17) -> Snap Window Directly
         let winID = EventHotKeyID(signature: signature, id: 2)
         RegisterEventHotKey(
-            UInt32(kVK_ANSI_5),
-            modifiers,
+            snapWindowSpec.keyCode,
+            snapWindowSpec.carbonModifiers,
             winID,
             GetApplicationEventTarget(),
             0,

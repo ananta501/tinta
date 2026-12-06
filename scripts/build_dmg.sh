@@ -5,7 +5,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VERSION="$(tr -d '[:space:]' < "${ROOT_DIR}/VERSION")"
 APP_BUNDLE="${ROOT_DIR}/Tinta.app"
 DIST_DIR="${ROOT_DIR}/dist"
-DMG_NAME="Tinta-${VERSION}-AppleSilicon-macOS.dmg"
+DMG_NAME="Tinta-${VERSION}-Universal-macOS.dmg"
 DMG_PATH="${DIST_DIR}/${DMG_NAME}"
 
 if [[ ! -d "${APP_BUNDLE}" ]]; then
@@ -38,7 +38,7 @@ echo "==> Created drag-to-Applications DMG: ${DMG_PATH}"
 # Refresh SHA256SUMS.txt covering both ZIP and DMG archives
 (
     cd "${DIST_DIR}"
-    shasum -a 256 Tinta-"${VERSION}"-AppleSilicon-macOS.* > SHA256SUMS.txt
+    shasum -a 256 Tinta-"${VERSION}"-Universal-macOS.* > SHA256SUMS.txt
 )
 echo "==> Updated checksum manifest: ${DIST_DIR}/SHA256SUMS.txt"
 cat "${DIST_DIR}/SHA256SUMS.txt"

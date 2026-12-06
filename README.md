@@ -11,8 +11,8 @@
 <p align="center"><strong>Screenshots, inked your way.</strong></p>
 
 <p align="center">
-  <a href="#license"><img src="https://img.shields.io/badge/License-GPL--3.0--or--later-2ea44f" alt="License: GPL-3.0-or-later" /></a>
-  <a href="#requirements-and-install"><img src="https://img.shields.io/badge/macOS-13.0%2B%20Apple%20Silicon-2B3BFF" alt="macOS 13.0+ Apple Silicon" /></a>
+  <a href="#license"><img src="https://img.shields.io/badge/License-Freeware%20(AS--IS)-2ea44f" alt="License: Freeware (AS-IS)" /></a>
+  <a href="#requirements-and-install"><img src="https://img.shields.io/badge/macOS-13.0%2B%20Universal%20(M--Series%20%2B%20Intel)-2B3BFF" alt="macOS 13.0+ Universal" /></a>
   <a href="#what-tinta-can-do"><img src="https://img.shields.io/badge/Price-100%25%20Free%20%C2%B7%20Zero%20Watermark-0B1240" alt="100% Free Forever" /></a>
   <a href="https://tako.id/ananta501"><img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-tako.id%2Fananta501-FF813F?logo=buy-me-a-coffee&logoColor=white" alt="Buy Me a Coffee" /></a>
 </p>
@@ -61,7 +61,7 @@ Tinta means **"ink"** in Indonesian. It's the ink you put on your screenshots.
 - **Flush (`0px`) default canvas** so screenshots open crisp and edge-to-edge right away, with 1-click Compact, Balanced, and Spacious framing whenever you want a backdrop.
 - **Multi-Shape Mode (`4`):** Rectangle, Circle, Triangle, Diamond, and Line — with **Outline**, **Tint**, and **100% Solid** fill modes plus `⇧` snap for perfect squares, circles, and 45° lines.
 - **Paint Mode (`⇧⌘P`):** Plain white resizable multi-screenshot workspace with 5 MS-Paint edge/corner grips, smart snap-to-right or stack placement, magnetic alignment guides, per-screenshot Crop, and `Flat / Border / Shadow` card styles.
-- **Native macOS polish:** True single-window lifecycle (reopening from Dock/minimized never spawns duplicate windows), full-res Finder `⌘C` image paste, Finder "Open With → tinta" & multi-image Dock drop, and live `Auto` / `Light` / `Dark` system theme detection.
+- **Native macOS polish:** True Universal Binary (`Apple Silicon + Intel`), single-window lifecycle (reopening from Dock/minimized never spawns duplicate windows), **Quick Save Folder** for instant `⌘S` saves, **Custom Global Shortcuts** in Settings, full-res Finder `⌘C` image paste, Finder "Open With → tinta" & multi-image Dock drop, and live `Auto` / `Light` / `Dark` system theme detection.
 
 ---
 
@@ -103,7 +103,7 @@ Tinta means **"ink"** in Indonesian. It's the ink you put on your screenshots.
 - **OCR Inspector (`⇧⌘T`):** Review detected text lines and sensitive matches before copying or redacting.
 
 ### Export & Workflow
-- **Copy (`⌘C`)**, **Save PNG/JPEG (`⌘S`)**, or **Drag Me** straight into Slack, Notion, Mail, Finder, or browsers.
+- **Copy (`⌘C`)**, **Save PNG/JPEG (`⌘S`)** (instant save when a **Quick Save Folder** is configured in Settings, or `⇧⌘S` for Save As…), or **Drag Me** straight into Slack, Notion, Mail, Finder, or browsers.
 - **PNG** (lossless, true RGBA alpha) or **JPEG**, at **1x** or **2x Retina**.
 - **Theme:** Auto (System Detect), Light Frosted, or Dark Frosted (`⌘,` Settings, Right Sheet, or Menu Bar).
 
@@ -126,7 +126,7 @@ Tinta means **"ink"** in Indonesian. It's the ink you put on your screenshots.
 | Hold to Peek Original | `Space` |
 | Undo / Redo | `⌘Z` / `⇧⌘Z` |
 | Duplicate / Delete Selected | `⌘D` / `⌫` |
-| Copy Output / Save Image | `⌘C` / `⌘S` |
+| Copy Output / Quick Save / Save As | `⌘C` / `⌘S` / `⇧⌘S` |
 | Zoom In / Out / Fit | `⌘=` / `⌘-` / `⌘0` |
 | Settings | `⌘,` |
 
@@ -135,14 +135,14 @@ Tinta means **"ink"** in Indonesian. It's the ink you put on your screenshots.
 ## Requirements and install
 
 - **macOS:** macOS 13.0 Ventura or newer (`13 Ventura`, `14 Sonoma`, `15 Sequoia`, `26 Tahoe+`)
-- **Architecture:** Apple Silicon (`M1` · `M2` · `M3` · `M4` · `M5`, `arm64`)
-- **Download:** Get `Tinta-1.0.0-AppleSilicon-macOS.dmg` or `Tinta-1.0.0-AppleSilicon-macOS.zip` from the **Releases** section of this repository.
+- **Architecture:** **Universal Binary** — native **Apple Silicon** (`M1–M5`, `arm64`) **and Intel** (`x86_64`)
+- **Download:** Get `Tinta-1.0.0-Universal-macOS.dmg` or `Tinta-1.0.0-Universal-macOS.zip` from the **Releases** section of this repository.
 
 ### First-Launch Gatekeeper & Safe Installation
 
-Because Tinta is **100% free open-source software** signed ad-hoc (without a paid Apple Developer ID subscription), macOS adds a quarantine flag to downloaded `.dmg` / `.zip` releases on first launch:
+Because Tinta is **100% free software** signed ad-hoc (without a paid Apple Developer ID subscription), macOS adds a quarantine flag to downloaded `.dmg` / `.zip` releases on first launch:
 
-- **Option A (Recommended — `.dmg`):** Open `Tinta-1.0.0-AppleSilicon-macOS.dmg` and drag **Tinta.app** into **Applications**, then open it once and click **Open Anyway** in **System Settings → Privacy & Security**.
+- **Option A (Recommended — `.dmg`):** Open `Tinta-1.0.0-Universal-macOS.dmg` and drag **Tinta.app** into **Applications**, then open it once and click **Open Anyway** in **System Settings → Privacy & Security**.
 - **Option B (Terminal — instant, zero prompts):**
 
 ```bash
@@ -165,13 +165,12 @@ open /Applications/Tinta.app
 
 - **Gatekeeper warning on first download:** Ad-hoc signed builds trigger macOS's unverified-developer prompt once until approved via **Open Anyway** or `xattr -dr com.apple.quarantine`.
 - **Screen Recording re-toggle after updates:** Because ad-hoc builds change binary hash on updates, macOS may ask you to toggle **tinta** off and back on once in **Screen & System Audio Recording** after installing a new build.
-- **Apple Silicon only (v1.0.0):** Currently packaged as native `arm64` for Apple Silicon Macs (Intel `x86_64` Universal build is not included in `1.0.0`).
 
 ---
 
 ## License
 
-All **Tinta** source code is free and open-source software licensed under the **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)** — see [LICENSE](LICENSE) and [SECURITY.md](SECURITY.md).
+**Tinta** is distributed under the **Tinta Freeware License ("AS IS")** — free for personal and commercial use, and free to share unmodified binaries — see [LICENSE](LICENSE) and [SECURITY.md](SECURITY.md).
 
 - **100% Native Apple Frameworks:** Built solely with Swift, SwiftUI, AppKit, CoreGraphics, Apple VisionKit, and Carbon HotKeys — zero third-party runtime dependencies and zero network/telemetry calls.
 - **Versioning:** Custom semantic rollover versioning (`VERSION` + `./scripts/bump_version.sh`).
@@ -180,15 +179,15 @@ All **Tinta** source code is free and open-source software licensed under the **
 
 ## Disclaimer & Limitation of Liability
 
-- **Provided "AS IS":** In accordance with **GNU GPL-3.0 Sections 15 & 16**, Tinta is distributed in the hope that it will be useful, **WITHOUT ANY WARRANTY** — without even the implied warranty of merchantability or fitness for a particular purpose. In no event shall the author or copyright holder be liable for any claim, damages, data loss, unintended disclosure of sensitive information, or other liability arising from use of this software.
+- **Provided "AS IS":** In accordance with [LICENSE](LICENSE), Tinta is provided **"AS IS"**, **WITHOUT WARRANTY OF ANY KIND**, express or implied, including merchantability, fitness for a particular purpose, or accuracy. In no event shall the author or copyright holder be liable for any claim, damages, data loss, unintended disclosure of sensitive information, or other liability arising from use of this software.
 - **Always Verify Redactions:** VisionKit Auto-Redact is a convenience helper; always visually inspect your exported image before sharing sensitive screenshots publicly.
-- **No Affiliation:** Tinta is an independent open-source project and is not affiliated with, endorsed by, or sponsored by Apple Inc. or Microsoft Corporation.
+- **No Affiliation:** Tinta is an independent project and is not affiliated with, endorsed by, or sponsored by Apple Inc. or Microsoft Corporation.
 
 ---
 
 ## Support Development & Feedback
 
-Tinta is **100% free and open-source forever** — no trials, no subscriptions, no watermarks. Found a bug or have an idea? Open an issue on this repository. If Tinta saved you time, you can optionally support development:
+Tinta is **100% free forever** — no trials, no subscriptions, no watermarks. Found a bug or have an idea? Open an issue on this repository. If Tinta saved you time, you can optionally support development:
 
 [![Buy Me a Coffee on Tako](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-tako.id%2Fananta501-FF813F?style=for-the-badge&logo=buy-me-a-coffee&logoColor=white)](https://tako.id/ananta501)
 

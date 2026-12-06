@@ -47,6 +47,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var keyUpMonitor: Any?
     private var gestureMonitor: Any?
     private var statusItem: NSStatusItem?
+    private var snapAreaMenuItem: NSMenuItem?
+    private var snapWindowMenuItem: NSMenuItem?
     private var globalHotKeyMenuItem: NSMenuItem?
     private var themeMenuItems: [AppThemeMode: NSMenuItem] = [:]
 
@@ -262,6 +264,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         mgr.onSnapWindowTriggered = { [weak self] in
             self?.viewModel?.snapWindow()
         }
+        mgr.onConfigurationChanged = { [weak self] in
+            self?.updateGlobalHotKeyMenuState()
+        }
         mgr.installIfNeeded()
         updateGlobalHotKeyMenuState()
     }
@@ -273,7 +278,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func updateGlobalHotKeyMenuState() {
-        globalHotKeyMenuItem?.state = GlobalHotKeyManager.shared.isEnabled ? .on : .off
+        let mgr = GlobalHotKeyManager.shared
+        snapAreaMenuItem?.title = "Snap Area or Window (\(mgr.snapAreaSpec.displayLabel))"
+        snapWindowMenuItem?.title = "Snap Window Directly (\(mgr.snapWindowSpec.displayLabel))"
+        globalHotKeyMenuItem?.title = "Enable Global Shortcuts (\(mgr.snapAreaSpec.displayLabel) / \(mgr.snapWindowSpec.displayLabel))"
+        globalHotKeyMenuItem?.state = mgr.isEnabled ? .on : .off
     }
 
     // MARK: - macOS Menu Bar Status Item
@@ -311,13 +320,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         let menu = NSMenu()
 
-        let snapAreaItem = NSMenuItem(title: "Snap Area or Window (⌥⇧4)", action: #selector(menuSnapArea), keyEquivalent: "")
+        let snapAreaItem = NSMenuItem(title: "Snap Area or Window (\(GlobalHotKeyManager.shared.snapAreaSpec.displayLabel))", action: #selector(menuSnapArea), keyEquivalent: "")
         snapAreaItem.target = self
         menu.addItem(snapAreaItem)
+        self.snapAreaMenuItem = snapAreaItem
 
-        let snapWinItem = NSMenuItem(title: "Snap Window Directly (⌥⇧5)", action: #selector(menuSnapWindow), keyEquivalent: "")
+        let snapWinItem = NSMenuItem(title: "Snap Window Directly (\(GlobalHotKeyManager.shared.snapWindowSpec.displayLabel))", action: #selector(menuSnapWindow), keyEquivalent: "")
         snapWinItem.target = self
         menu.addItem(snapWinItem)
+        self.snapWindowMenuItem = snapWinItem
 
         let timerItem = NSMenuItem(title: "Snap in 3 Seconds (Menus/Tooltips)", action: #selector(menuSnapTimer), keyEquivalent: "")
         timerItem.target = self
@@ -714,6 +725,11 @@ struct TintaApp: App {
                     viewModel.saveOutputToDisk()
                 }
                 .keyboardShortcut("s", modifiers: [.command])
+
+                Button("Save As…") {
+                    viewModel.saveOutputToDisk(forceSavePanel: true)
+                }
+                .keyboardShortcut("s", modifiers: [.command, .shift])
 
                 Divider()
 

@@ -237,6 +237,38 @@ enum CaptureService {
         }
     }
 
+    static func chooseFolderPanel(title: String = "Choose Quick Save Folder") -> URL? {
+        NSApp.activate(ignoringOtherApps: true)
+        let panel = NSOpenPanel()
+        panel.title = title
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK else { return nil }
+        return panel.url
+    }
+
+    static func quickSaveToDirectory(data: Data, format: ExportFormat, directoryURL: URL) -> URL? {
+        try? FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd-HHmmss"
+        let baseName = "tinta-\(formatter.string(from: Date()))"
+        let ext = format.fileExtension
+        var targetURL = directoryURL.appendingPathComponent("\(baseName).\(ext)")
+        var suffix = 2
+        while FileManager.default.fileExists(atPath: targetURL.path) {
+            targetURL = directoryURL.appendingPathComponent("\(baseName)-\(suffix).\(ext)")
+            suffix += 1
+        }
+        do {
+            try data.write(to: targetURL, options: .atomic)
+            return targetURL
+        } catch {
+            return nil
+        }
+    }
+
     static func currentDesktopWallpaper() -> NSImage? {
         guard let screen = NSScreen.main ?? NSScreen.screens.first,
               let url = NSWorkspace.shared.desktopImageURL(for: screen),

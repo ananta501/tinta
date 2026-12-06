@@ -11,6 +11,7 @@ struct AppleMusicLeftRail: View {
     @ObservedObject var viewModel: EditorViewModel
     let theme: StudioTheme
 
+    @ObservedObject private var hotKeyManager = GlobalHotKeyManager.shared
     @StateObject private var composerState = PresetComposerState()
 
     var body: some View {
@@ -137,7 +138,7 @@ struct AppleMusicLeftRail: View {
                 title: "\(prefix)Snap Area",
                 icon: viewModel.isPaintMode ? "plus.viewfinder" : "viewfinder",
                 iconColor: theme.brandAccent,
-                shortcut: "⌥⇧4",
+                shortcut: hotKeyManager.snapAreaSpec.displayLabel,
                 isEmphasized: true,
                 theme: theme
             ) {
@@ -148,7 +149,7 @@ struct AppleMusicLeftRail: View {
                 title: "\(prefix)Snap Window",
                 icon: "macwindow.on.rectangle",
                 iconColor: theme.brandAccent.opacity(0.85),
-                shortcut: "⌥⇧5",
+                shortcut: hotKeyManager.snapWindowSpec.displayLabel,
                 theme: theme
             ) {
                 viewModel.snapWindow()

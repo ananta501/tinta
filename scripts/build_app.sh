@@ -9,8 +9,10 @@ VERSION="$(tr -d '[:space:]' < "${ROOT_DIR}/VERSION")"
 IFS='.' read -r V_MAJOR V_MINOR V_PATCH <<< "${VERSION}"
 BUNDLE_BUILD="$((V_MAJOR * 10000 + V_MINOR * 100 + V_PATCH))"
 
-echo "==> Compiling ${APP_NAME} v${VERSION} (Build ${BUNDLE_BUILD}, Release)..."
+echo "==> Compiling ${APP_NAME} v${VERSION} (Build ${BUNDLE_BUILD}, Universal arm64 + x86_64 Release)..."
 mkdir -p "${ROOT_DIR}/.build/release"
+BIN_ARM64="${ROOT_DIR}/.build/release/${APP_NAME}-arm64"
+BIN_X86="${ROOT_DIR}/.build/release/${APP_NAME}-x86_64"
 BIN_PATH="${ROOT_DIR}/.build/release/${APP_NAME}"
 
 SWIFT_FILES=()
@@ -21,7 +23,15 @@ done < <(find "${ROOT_DIR}/Sources/Tinta" -name "*.swift" -print0)
 swiftc -O -swift-version 5 -parse-as-library \
   -target arm64-apple-macosx13.0 \
   "${SWIFT_FILES[@]}" \
-  -o "${BIN_PATH}"
+  -o "${BIN_ARM64}"
+
+swiftc -O -swift-version 5 -parse-as-library \
+  -target x86_64-apple-macosx13.0 \
+  "${SWIFT_FILES[@]}" \
+  -o "${BIN_X86}"
+
+lipo -create -output "${BIN_PATH}" "${BIN_ARM64}" "${BIN_X86}"
+rm -f "${BIN_ARM64}" "${BIN_X86}"
 
 echo "==> Creating ${APP_NAME}.app bundle structure..."
 rm -rf "${APP_BUNDLE}"
@@ -155,7 +165,7 @@ cat > "${APP_BUNDLE}/Contents/Info.plist" << PLIST
     <key>CFBundleVersion</key>
     <string>${BUNDLE_BUILD}</string>
     <key>NSHumanReadableCopyright</key>
-    <string>tinta v${VERSION} — 100% Free, Zero Watermark (GPL-3.0-or-later)</string>
+    <string>tinta v${VERSION} — Freeware ("AS IS"), Zero Watermark</string>
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
     <key>NSHighResolutionCapable</key>
@@ -184,10 +194,10 @@ PLIST
 codesign --force --deep --sign - "${APP_BUNDLE}" 2>/dev/null || true
 
 mkdir -p "${ROOT_DIR}/dist"
-rm -f "${ROOT_DIR}/dist/${APP_NAME}-"*.zip
-RELEASE_ZIP="${ROOT_DIR}/dist/${APP_NAME}-${VERSION}-AppleSilicon-macOS.zip"
+rm -f "${ROOT_DIR}/dist/${APP_NAME}-"*.zip "${ROOT_DIR}/dist/${APP_NAME}-"*.dmg
+RELEASE_ZIP="${ROOT_DIR}/dist/${APP_NAME}-${VERSION}-Universal-macOS.zip"
 rm -f "${RELEASE_ZIP}"
 /usr/bin/ditto -c -k --sequesterRsrc --keepParent "${APP_BUNDLE}" "${RELEASE_ZIP}"
 
-echo "==> Successfully built ${APP_BUNDLE} (tinta v${VERSION}, Build ${BUNDLE_BUILD})"
+echo "==> Successfully built ${APP_BUNDLE} (tinta v${VERSION}, Build ${BUNDLE_BUILD}, Universal arm64+x86_64)"
 echo "==> Packaged distributable archive: ${RELEASE_ZIP}"

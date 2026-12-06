@@ -18,11 +18,14 @@ PLIST_NAME=$(/usr/libexec/PlistBuddy -c "Print :CFBundleDisplayName" "${ROOT_DIR
 test "${PLIST_VER}" = "${VERSION}"
 test "${PLIST_BUILD}" = "${EXPECTED_BUILD}"
 test "${PLIST_NAME}" = "tinta"
-ZIP_FILE="${ROOT_DIR}/dist/Tinta-${VERSION}-AppleSilicon-macOS.zip"
+ZIP_FILE="${ROOT_DIR}/dist/Tinta-${VERSION}-Universal-macOS.zip"
 test -f "${ZIP_FILE}"
-echo "✓ Verified Info.plist (${PLIST_NAME} v${PLIST_VER}, Build ${PLIST_BUILD}) & archive: $(ls -lh "${ZIP_FILE}" | awk '{print $5, $9}')"
+ARCHS="$(lipo -archs "${ROOT_DIR}/Tinta.app/Contents/MacOS/Tinta")"
+echo "${ARCHS}" | grep -q "arm64"
+echo "${ARCHS}" | grep -q "x86_64"
+echo "✓ Verified Info.plist (${PLIST_NAME} v${PLIST_VER}, Build ${PLIST_BUILD}), Universal archs (${ARCHS}) & archive: $(ls -lh "${ZIP_FILE}" | awk '{print $5, $9}')"
 
-echo "==> [2/2] Compiling & running tinta 28-gate end-to-end non-regression suite..."
+echo "==> [2/2] Compiling & running tinta 29-gate end-to-end non-regression suite..."
 TEST_DIR="/tmp/tinta_regression_suite"
 rm -rf "${TEST_DIR}"
 mkdir -p "${TEST_DIR}"
@@ -768,12 +771,29 @@ func runMainActorComprehensiveGates() {
     vm.activeTool = .select
     vm.settings.themeMode = .system
     print("✓ Gate 28 PASSED: All 5 shapes (Rect/Circle/Triangle/Diamond/Line), Outline/Tint/Solid opaque fill & tinta brand verified")
+
+    // GATE 29: Quick Save Folder Atomic Export & Custom Global HotKey Persistence/Reset
+    let quickDir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("tinta-gate29-\(UUID().uuidString)", isDirectory: true)
+    vm.settings.quickSaveFolderPath = quickDir.path
+    vm.saveOutputToDisk()
+    let savedFiles = (try? FileManager.default.contentsOfDirectory(atPath: quickDir.path)) ?? []
+    assert(savedFiles.count == 1 && savedFiles[0].hasPrefix("tinta-") && savedFiles[0].hasSuffix(".png"), "Gate 29a: Quick Save must write PNG directly to configured folder")
+    vm.clearQuickSaveFolder()
+    assert(vm.settings.quickSaveFolderPath == nil, "Gate 29b: clearQuickSaveFolder")
+    try? FileManager.default.removeItem(at: quickDir)
+
+    let customSpec = HotKeySpec(keyCode: 0x16, carbonModifiers: 2048, displayLabel: "⌥6")
+    GlobalHotKeyManager.shared.setSnapAreaSpec(customSpec)
+    assert(GlobalHotKeyManager.shared.snapAreaSpec == customSpec, "Gate 29c: custom global hotkey saved")
+    GlobalHotKeyManager.shared.resetToDefaults()
+    assert(GlobalHotKeyManager.shared.snapAreaSpec == .defaultSnapArea && GlobalHotKeyManager.shared.snapWindowSpec == .defaultSnapWindow, "Gate 29d: hotkey reset")
+    print("✓ Gate 29 PASSED: Quick Save Folder atomic export & Custom Global HotKey persistence/reset verified")
 }
 
 MainActor.assumeIsolated {
     runMainActorComprehensiveGates()
 }
-print("ALL 28 TINTA STUDIO + PAINT MODE GATES PASSED!")
+print("ALL 29 TINTA STUDIO + PAINT MODE GATES PASSED!")
 EOF
 
 SWIFT_SRC=()

@@ -378,22 +378,84 @@ struct AppleMusicRailRow: View {
 // MARK: - tinta Studio Settings Sheet (`⌘,`)
 
 @MainActor
-final class HotKeyToggleStateBox: ObservableObject {
-    @Published var isEnabled: Bool = GlobalHotKeyManager.shared.isEnabled
+final class HotKeyRecorderState: ObservableObject {
+    @Published var isRecording: Bool = false
+    private var monitor: Any?
 
-    func sync() {
-        isEnabled = GlobalHotKeyManager.shared.isEnabled
+    func beginRecording(onCapture: @escaping (HotKeySpec) -> Void) {
+        stopRecording()
+        isRecording = true
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self else { return event }
+            if event.keyCode == 53 { // Escape cancels recording
+                self.stopRecording()
+                return nil
+            }
+            if let spec = HotKeySpec.from(event: event) {
+                self.stopRecording()
+                onCapture(spec)
+                return nil
+            }
+            return nil
+        }
     }
 
-    func setEnabled(_ flag: Bool) {
-        GlobalHotKeyManager.shared.setEnabled(flag)
-        isEnabled = GlobalHotKeyManager.shared.isEnabled
+    func stopRecording() {
+        isRecording = false
+        if let m = monitor {
+            NSEvent.removeMonitor(m)
+            monitor = nil
+        }
+    }
+
+    deinit {
+        if let m = monitor {
+            NSEvent.removeMonitor(m)
+        }
+    }
+}
+
+struct HotKeyRecorderPill: View {
+    let label: String
+    let theme: StudioTheme
+    let onRecorded: (HotKeySpec) -> Void
+
+    @StateObject private var recorder = HotKeyRecorderState()
+
+    var body: some View {
+        Button {
+            if recorder.isRecording {
+                recorder.stopRecording()
+            } else {
+                recorder.beginRecording(onCapture: onRecorded)
+            }
+        } label: {
+            Text(recorder.isRecording ? "Press keys…" : label)
+                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                .foregroundColor(recorder.isRecording ? .white : theme.primaryText)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(
+                    RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                        .fill(recorder.isRecording ? theme.brandSolidFill : theme.subtleTrackFill)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                        .strokeBorder(recorder.isRecording ? theme.periwinkleAccent : theme.flatCardBorder, lineWidth: 1)
+                )
+        }
+        .buttonStyle(.plain)
+        .pointingHandCursor()
+        .help("Click, then press a modifier + key shortcut (Esc to cancel)")
+        .onDisappear {
+            recorder.stopRecording()
+        }
     }
 }
 
 struct StudioSettingsSheet: View {
     @ObservedObject var viewModel: EditorViewModel
-    @StateObject private var hotKeyState = HotKeyToggleStateBox()
+    @ObservedObject private var hotKeyManager = GlobalHotKeyManager.shared
 
     var body: some View {
         let theme = StudioTheme(isDark: viewModel.effectiveIsDark)
@@ -402,7 +464,7 @@ struct StudioSettingsSheet: View {
             VisualEffectSurface(material: .sheet, blendingMode: .withinWindow)
             theme.rightSheetTint
 
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 16) {
                 HStack {
                     HStack(spacing: 8) {
                         TintaDropLogoMark(size: 20)
@@ -446,7 +508,7 @@ struct StudioSettingsSheet: View {
                                         .foregroundColor(theme.primaryText)
                                 }
                                 .frame(maxWidth: .infinity)
-                                .padding(.vertical, 11)
+                                .padding(.vertical, 10)
                                 .background(
                                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                                         .fill(selected ? theme.activeSegmentFill : theme.flatCardFill)
@@ -465,33 +527,95 @@ struct StudioSettingsSheet: View {
                     }
                 }
 
-                // 2. Capture & Global Hotkeys
+                // 2. Capture, Custom Global Shortcuts & Quick Save Folder
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("CAPTURE & WORKFLOW")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundColor(theme.sectionHeaderText)
+                    HStack {
+                        Text("CAPTURE, SHORTCUTS & QUICK SAVE")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundColor(theme.sectionHeaderText)
+                        Spacer()
+                        if hotKeyManager.snapAreaSpec != .defaultSnapArea || hotKeyManager.snapWindowSpec != .defaultSnapWindow {
+                            Button("Reset Shortcuts") {
+                                hotKeyManager.resetToDefaults()
+                            }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundColor(theme.brandAccent)
+                            .pointingHandCursor()
+                        }
+                    }
 
                     VStack(spacing: 10) {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Global Capture Shortcuts (⌥⇧4 / ⌥⇧5)")
+                                Text("Global Capture Shortcuts")
                                     .font(.system(size: 12, weight: .medium))
                                     .foregroundColor(theme.primaryText)
-                                Text("Capture area or window anywhere on macOS without switching apps")
+                                Text("Capture area or window from any app without Accessibility permissions")
                                     .font(.system(size: 10.5))
                                     .foregroundColor(theme.secondaryText)
                             }
                             Spacer()
                             Toggle("", isOn: Binding(
-                                get: { hotKeyState.isEnabled },
-                                set: { hotKeyState.setEnabled($0) }
+                                get: { hotKeyManager.isEnabled },
+                                set: { hotKeyManager.setEnabled($0) }
                             ))
                             .labelsHidden()
                             .toggleStyle(.switch)
                             .controlSize(.small)
                         }
 
-                        Divider().opacity(0.3)
+                        if hotKeyManager.isEnabled {
+                            HStack(spacing: 10) {
+                                HStack(spacing: 6) {
+                                    Text("Snap Area")
+                                        .font(.system(size: 11, weight: .medium))
+                                        .foregroundColor(theme.secondaryText)
+                                    HotKeyRecorderPill(label: hotKeyManager.snapAreaSpec.displayLabel, theme: theme) { spec in
+                                        hotKeyManager.setSnapAreaSpec(spec)
+                                    }
+                                }
+                                Spacer()
+                                HStack(spacing: 6) {
+                                    Text("Snap Window")
+                                        .font(.system(size: 11, weight: .medium))
+                                        .foregroundColor(theme.secondaryText)
+                                    HotKeyRecorderPill(label: hotKeyManager.snapWindowSpec.displayLabel, theme: theme) { spec in
+                                        hotKeyManager.setSnapWindowSpec(spec)
+                                    }
+                                }
+                            }
+                        }
+
+                        Divider().opacity(0.28)
+
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Quick Save Folder (⌘S)")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundColor(theme.primaryText)
+                                Text(abbreviatedFolderPath(viewModel.settings.quickSaveFolderPath))
+                                    .font(.system(size: 10.5, design: .monospaced))
+                                    .foregroundColor(theme.secondaryText)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                            Spacer(minLength: 8)
+                            if viewModel.settings.quickSaveFolderPath != nil {
+                                Button("Clear") {
+                                    viewModel.clearQuickSaveFolder()
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            }
+                            Button("Choose…") {
+                                viewModel.chooseQuickSaveFolder()
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+
+                        Divider().opacity(0.28)
 
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
@@ -575,8 +699,18 @@ struct StudioSettingsSheet: View {
         .preferredColorScheme(viewModel.effectiveColorScheme)
         .onAppear {
             viewModel.refreshSystemAppearance()
-            hotKeyState.sync()
         }
+    }
+
+    private func abbreviatedFolderPath(_ path: String?) -> String {
+        guard let path, !path.isEmpty else {
+            return "Ask Every Time (Save Dialog · ⇧⌘S always asks)"
+        }
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        if path.hasPrefix(home) {
+            return "~" + path.dropFirst(home.count)
+        }
+        return path
     }
 
     private func settingsSegmentedRow<T: Hashable>(

@@ -2361,6 +2361,7 @@ final class EditorViewModel: ObservableObject {
         var textBgStyleRaw: String
         var redactStyleRaw: String
         var themeModeRaw: String?
+        var quickSaveFolderPath: String?
     }
 
     private func loadWorkflowPreferences() {
@@ -2377,6 +2378,7 @@ final class EditorViewModel: ObservableObject {
         if let tmRaw = decoded.themeModeRaw, let tm = AppThemeMode(rawValue: tmRaw) {
             settings.themeMode = tm
         }
+        settings.quickSaveFolderPath = decoded.quickSaveFolderPath
     }
 
     private func persistWorkflowPreferences() {
@@ -2388,7 +2390,8 @@ final class EditorViewModel: ObservableObject {
             textFontSize: textFontSize,
             textBgStyleRaw: textBgStyle.rawValue,
             redactStyleRaw: redactStyle.rawValue,
-            themeModeRaw: settings.themeMode.rawValue
+            themeModeRaw: settings.themeMode.rawValue,
+            quickSaveFolderPath: settings.quickSaveFolderPath
         )
         if let data = try? JSONEncoder().encode(prefs) {
             UserDefaults.standard.set(data, forKey: prefsStorageKey)
@@ -2592,7 +2595,19 @@ final class EditorViewModel: ObservableObject {
         showToast("✓ Copied Crisp PNG to Clipboard")
     }
 
-    func saveOutputToDisk() {
+    func chooseQuickSaveFolder() {
+        if let folderURL = CaptureService.chooseFolderPanel() {
+            settings.quickSaveFolderPath = folderURL.path
+            showToast("Quick Save: \(folderURL.lastPathComponent)")
+        }
+    }
+
+    func clearQuickSaveFolder() {
+        settings.quickSaveFolderPath = nil
+        showToast("Save dialog restored (Ask Every Time)")
+    }
+
+    func saveOutputToDisk(forceSavePanel: Bool = false) {
         if isInlineTextEditing { commitInlineTextEdit() }
         guard let exportData = CanvasRenderer.renderExportData(
             sourceImage: sourceImage,
@@ -2602,6 +2617,19 @@ final class EditorViewModel: ObservableObject {
         ) else {
             showToast("Render failed")
             return
+        }
+        if !forceSavePanel,
+           let folderPath = settings.quickSaveFolderPath,
+           !folderPath.isEmpty {
+            let folderURL = URL(fileURLWithPath: folderPath, isDirectory: true)
+            if let savedURL = CaptureService.quickSaveToDirectory(
+                data: exportData,
+                format: settings.exportFormat,
+                directoryURL: folderURL
+            ) {
+                showToast("✓ Quick-Saved \(savedURL.lastPathComponent)")
+                return
+            }
         }
         if let savedURL = CaptureService.saveExportPanel(data: exportData, format: settings.exportFormat) {
             showToast("✓ Saved \(savedURL.lastPathComponent)")
