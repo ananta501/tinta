@@ -5,8 +5,11 @@ cd "$(dirname "$0")/.."
 ROOT_DIR="$(pwd)"
 APP_NAME="Tinta"
 APP_BUNDLE="${ROOT_DIR}/${APP_NAME}.app"
+VERSION="$(tr -d '[:space:]' < "${ROOT_DIR}/VERSION")"
+IFS='.' read -r V_MAJOR V_MINOR V_PATCH <<< "${VERSION}"
+BUNDLE_BUILD="$((V_MAJOR * 10000 + V_MINOR * 100 + V_PATCH))"
 
-echo "==> Compiling ${APP_NAME} (Release)..."
+echo "==> Compiling ${APP_NAME} v${VERSION} (Build ${BUNDLE_BUILD}, Release)..."
 mkdir -p "${ROOT_DIR}/.build/release"
 BIN_PATH="${ROOT_DIR}/.build/release/${APP_NAME}"
 
@@ -126,7 +129,7 @@ swiftc -swift-version 5 /tmp/tinta_gen_icon.swift -o /tmp/tinta_gen_icon
 /tmp/tinta_gen_icon "${ROOT_DIR}/Assets/tinta-icon.png" "${APP_BUNDLE}/Contents/Resources/AppIcon.icns"
 rm -f /tmp/tinta_gen_icon.swift /tmp/tinta_gen_icon
 
-cat > "${APP_BUNDLE}/Contents/Info.plist" << 'PLIST'
+cat > "${APP_BUNDLE}/Contents/Info.plist" << PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -148,11 +151,11 @@ cat > "${APP_BUNDLE}/Contents/Info.plist" << 'PLIST'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.2</string>
+    <string>${VERSION}</string>
     <key>CFBundleVersion</key>
-    <string>102</string>
+    <string>${BUNDLE_BUILD}</string>
     <key>NSHumanReadableCopyright</key>
-    <string>tinta v1.0.2 — 100% Free, Zero Watermark</string>
+    <string>tinta v${VERSION} — 100% Free, Zero Watermark (GPL-3.0-or-later)</string>
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
     <key>NSHighResolutionCapable</key>
@@ -181,9 +184,10 @@ PLIST
 codesign --force --deep --sign - "${APP_BUNDLE}" 2>/dev/null || true
 
 mkdir -p "${ROOT_DIR}/dist"
-RELEASE_ZIP="${ROOT_DIR}/dist/${APP_NAME}-1.0.2-macOS.zip"
+rm -f "${ROOT_DIR}/dist/${APP_NAME}-"*.zip
+RELEASE_ZIP="${ROOT_DIR}/dist/${APP_NAME}-${VERSION}-AppleSilicon-macOS.zip"
 rm -f "${RELEASE_ZIP}"
 /usr/bin/ditto -c -k --sequesterRsrc --keepParent "${APP_BUNDLE}" "${RELEASE_ZIP}"
 
-echo "==> Successfully built ${APP_BUNDLE} (tinta v1.0.2)"
+echo "==> Successfully built ${APP_BUNDLE} (tinta v${VERSION}, Build ${BUNDLE_BUILD})"
 echo "==> Packaged distributable archive: ${RELEASE_ZIP}"

@@ -58,7 +58,7 @@ struct AppleMusicLeftRail: View {
         HStack(spacing: 6) {
             HStack(spacing: 6) {
                 TintaWordmarkLogo(isDark: theme.isDark, height: 17)
-                Text("1.0.2")
+                Text(TintaVersion.current)
                     .font(.system(size: 10, weight: .semibold, design: .monospaced))
                     .foregroundColor(theme.secondaryText)
             }

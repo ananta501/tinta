@@ -357,7 +357,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         settingsItem.target = self
         menu.addItem(settingsItem)
 
-        let aboutItem = NSMenuItem(title: "About tinta 1.0.2", action: #selector(menuShowAbout), keyEquivalent: "")
+        let aboutItem = NSMenuItem(title: "About tinta \(TintaVersion.current)", action: #selector(menuShowAbout), keyEquivalent: "")
         aboutItem.target = self
         menu.addItem(aboutItem)
 
@@ -402,8 +402,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         )
         NSApp.orderFrontStandardAboutPanel(options: [
             .applicationName: "tinta",
-            .applicationVersion: "1.0.2",
-            .version: "Build 102",
+            .applicationVersion: TintaVersion.current,
+            .version: "Build \(TintaVersion.buildNumber)",
             .credits: credits
         ])
     }

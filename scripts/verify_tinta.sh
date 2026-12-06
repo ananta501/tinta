@@ -5,17 +5,22 @@ cd "$(dirname "$0")/.."
 ROOT_DIR="$(pwd)"
 ARTIFACT_DIR="${1:-/tmp}"
 
-echo "==> [1/2] Building Tinta.app (tinta v1.0.2) & release archive..."
+VERSION="$(tr -d '[:space:]' < "${ROOT_DIR}/VERSION")"
+IFS='.' read -r V_MAJOR V_MINOR V_PATCH <<< "${VERSION}"
+EXPECTED_BUILD="$((V_MAJOR * 10000 + V_MINOR * 100 + V_PATCH))"
+
+echo "==> [1/2] Building Tinta.app (tinta v${VERSION}, Build ${EXPECTED_BUILD}) & release archive..."
 "${ROOT_DIR}/scripts/build_app.sh"
 
 PLIST_VER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "${ROOT_DIR}/Tinta.app/Contents/Info.plist")
 PLIST_BUILD=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "${ROOT_DIR}/Tinta.app/Contents/Info.plist")
 PLIST_NAME=$(/usr/libexec/PlistBuddy -c "Print :CFBundleDisplayName" "${ROOT_DIR}/Tinta.app/Contents/Info.plist")
-test "${PLIST_VER}" = "1.0.2"
-test "${PLIST_BUILD}" = "102"
+test "${PLIST_VER}" = "${VERSION}"
+test "${PLIST_BUILD}" = "${EXPECTED_BUILD}"
 test "${PLIST_NAME}" = "tinta"
-test -f "${ROOT_DIR}/dist/Tinta-1.0.2-macOS.zip"
-echo "✓ Verified Info.plist (${PLIST_NAME} v${PLIST_VER}, Build ${PLIST_BUILD}) & archive: $(ls -lh "${ROOT_DIR}/dist/Tinta-1.0.2-macOS.zip" | awk '{print $5, $9}')"
+ZIP_FILE="${ROOT_DIR}/dist/Tinta-${VERSION}-AppleSilicon-macOS.zip"
+test -f "${ZIP_FILE}"
+echo "✓ Verified Info.plist (${PLIST_NAME} v${PLIST_VER}, Build ${PLIST_BUILD}) & archive: $(ls -lh "${ZIP_FILE}" | awk '{print $5, $9}')"
 
 echo "==> [2/2] Compiling & running tinta 28-gate end-to-end non-regression suite..."
 TEST_DIR="/tmp/tinta_regression_suite"
@@ -435,10 +440,12 @@ func runMainActorComprehensiveGates() {
 
     vm.clearAllAnnotations()
     vm.toastMessage = nil
-    // Snapshot at exact minimum window size (`1248x660`) in Dark Mode & Light Mode to verify ALL full-label options show unclipped!
+    // Clean release screenshots for README & GitHub Release (`Assets/screenshots/`)
+    vm.applyQuickFraming(padding: 56, inset: 20, radius: 16, shadow: 48)
+    renderEditorSnapshot(mode: .light, tool: .select, size: NSSize(width: 1280, height: 780), filename: "tinta_atelier_light_verify.png")
+    vm.resetStyleControls()
     renderEditorSnapshot(mode: .dark, tool: .select, size: NSSize(width: 1248, height: 660), filename: "tinta_min1248_dark_verify.png")
     renderEditorSnapshot(mode: .light, tool: .crop, size: NSSize(width: 1280, height: 780), filename: "tinta_crop_centered_verify.png")
-    renderEditorSnapshot(mode: .light, tool: .select, size: NSSize(width: 1280, height: 780), filename: "tinta_atelier_light_verify.png")
     renderEditorSnapshot(mode: .dark, tool: .text, size: NSSize(width: 1280, height: 780), filename: "tinta_atelier_dark_verify.png")
 
     // Helper to synthesize crisp Desktop & Mobile mock screenshots for Paint Mode multi-SS verification
@@ -753,6 +760,7 @@ func runMainActorComprehensiveGates() {
     assert(centerRGBA.3 == 255 && centerRGBA.2 > 220 && centerRGBA.0 < 80, "Gate 28a: Solid shape interior must be opaque Ink Blue, got \(centerRGBA)")
 
     // Render Shape Mode UI snapshot in Light & Dark Mode with tinta brand + Ink Blue palette!
+    vm.toastMessage = nil
     renderEditorSnapshot(mode: .light, tool: .rectangle, size: NSSize(width: 1248, height: 660), filename: "tinta_shapes_light_verify.png")
     renderEditorSnapshot(mode: .dark, tool: .rectangle, size: NSSize(width: 1248, height: 660), filename: "tinta_shapes_dark_verify.png")
 
