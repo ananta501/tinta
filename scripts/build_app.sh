@@ -165,7 +165,7 @@ cat > "${APP_BUNDLE}/Contents/Info.plist" << PLIST
     <key>CFBundleVersion</key>
     <string>${BUNDLE_BUILD}</string>
     <key>NSHumanReadableCopyright</key>
-    <string>tinta v${VERSION} — Freeware ("AS IS"), Zero Watermark</string>
+    <string>tinta v${VERSION} — 100% Free, Zero Watermark (GPL-3.0-or-later)</string>
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
     <key>NSHighResolutionCapable</key>
