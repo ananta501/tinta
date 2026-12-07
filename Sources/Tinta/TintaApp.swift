@@ -33,6 +33,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             viewModel?.onPresentStudioWindowRequested = { [weak self] in
                 _ = self?.showStudioWindow()
             }
+            viewModel?.onHideStudioWindowRequested = {
+                NSApp.hide(nil)
+            }
             viewModel?.onAppearanceChanged = { [weak self] in
                 self?.syncWindowAndMenuAppearance()
             }
@@ -49,6 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var statusItem: NSStatusItem?
     private var snapAreaMenuItem: NSMenuItem?
     private var snapWindowMenuItem: NSMenuItem?
+    private var snapScreenMenuItem: NSMenuItem?
     private var globalHotKeyMenuItem: NSMenuItem?
     private var themeMenuItems: [AppThemeMode: NSMenuItem] = [:]
 
@@ -59,6 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         setupMenuBarStatusItem()
         setupGlobalHotKeys()
         setupCanvasEventMonitors()
+        UpdateCheckerService.shared.checkOnLaunchIfOptedIn()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -139,7 +144,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.tabbingMode = .disallowed
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
-        window.minSize = NSSize(width: 1248, height: 660)
+        window.minSize = NSSize(width: 1280, height: 680)
         window.setFrameAutosaveName("TintaStudioMainWindow")
         ensureWindowFrameVisibleOnScreens(window)
         syncWindowAndMenuAppearance()
@@ -264,6 +269,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         mgr.onSnapWindowTriggered = { [weak self] in
             self?.viewModel?.snapWindow()
         }
+        mgr.onSnapFullScreenTriggered = { [weak self] in
+            self?.viewModel?.snapFullScreen()
+        }
         mgr.onConfigurationChanged = { [weak self] in
             self?.updateGlobalHotKeyMenuState()
         }
@@ -281,7 +289,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let mgr = GlobalHotKeyManager.shared
         snapAreaMenuItem?.title = "Snap Area or Window (\(mgr.snapAreaSpec.displayLabel))"
         snapWindowMenuItem?.title = "Snap Window Directly (\(mgr.snapWindowSpec.displayLabel))"
-        globalHotKeyMenuItem?.title = "Enable Global Shortcuts (\(mgr.snapAreaSpec.displayLabel) / \(mgr.snapWindowSpec.displayLabel))"
+        snapScreenMenuItem?.title = "Snap Full Screen (\(mgr.snapFullScreenSpec.displayLabel))"
+        globalHotKeyMenuItem?.title = "Enable Global Shortcuts (\(mgr.snapAreaSpec.displayLabel) / \(mgr.snapWindowSpec.displayLabel) / \(mgr.snapFullScreenSpec.displayLabel))"
         globalHotKeyMenuItem?.state = mgr.isEnabled ? .on : .off
     }
 
@@ -330,6 +339,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         menu.addItem(snapWinItem)
         self.snapWindowMenuItem = snapWinItem
 
+        let snapScrItem = NSMenuItem(title: "Snap Full Screen (\(GlobalHotKeyManager.shared.snapFullScreenSpec.displayLabel))", action: #selector(menuSnapFullScreen), keyEquivalent: "")
+        snapScrItem.target = self
+        menu.addItem(snapScrItem)
+        self.snapScreenMenuItem = snapScrItem
+
         let timerItem = NSMenuItem(title: "Snap in 3 Seconds (Menus/Tooltips)", action: #selector(menuSnapTimer), keyEquivalent: "")
         timerItem.target = self
         menu.addItem(timerItem)
@@ -339,6 +353,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let pasteItem = NSMenuItem(title: "Paste & Style Clipboard", action: #selector(menuPasteClipboard), keyEquivalent: "")
         pasteItem.target = self
         menu.addItem(pasteItem)
+
+        let pinItem = NSMenuItem(title: "Pin Current Image on Top", action: #selector(menuPinCurrentImage), keyEquivalent: "")
+        pinItem.target = self
+        menu.addItem(pinItem)
 
         let showItem = NSMenuItem(title: "Show tinta Studio", action: #selector(menuShowMainWindow), keyEquivalent: "")
         showItem.target = self
@@ -368,6 +386,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         settingsItem.target = self
         menu.addItem(settingsItem)
 
+        let updateItem = NSMenuItem(title: "Check for Updates…", action: #selector(menuCheckForUpdates), keyEquivalent: "")
+        updateItem.target = self
+        menu.addItem(updateItem)
+
         let aboutItem = NSMenuItem(title: "About tinta \(TintaVersion.current)", action: #selector(menuShowAbout), keyEquivalent: "")
         aboutItem.target = self
         menu.addItem(aboutItem)
@@ -391,7 +413,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc private func menuSnapArea() { viewModel?.snapRegion() }
     @objc private func menuSnapWindow() { viewModel?.snapWindow() }
+    @objc private func menuSnapFullScreen() { viewModel?.snapFullScreen() }
     @objc private func menuSnapTimer() { viewModel?.snapWithTimer(seconds: 3) }
+    @objc private func menuPinCurrentImage() { viewModel?.pinCurrentImage() }
+    @objc private func menuCheckForUpdates() {
+        _ = showStudioWindow()
+        UpdateCheckerService.shared.checkForUpdates(userInitiated: true) { [weak self] msg in
+            if let msg {
+                self?.viewModel?.showToast(msg)
+            }
+        }
+    }
 
     @objc private func menuPasteClipboard() {
         showStudioWindow()
@@ -550,10 +582,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     case "2": vm.activeTool = .crop; return nil
                     case "3": vm.activeTool = .arrow; return nil
                     case "4": vm.activeTool = .rectangle; return nil
-                    case "5": vm.activeTool = .spotlight; return nil
-                    case "6": vm.activeTool = .counter; return nil
-                    case "7": vm.activeTool = .text; return nil
-                    case "8": vm.activeTool = .redact; return nil
+                    case "5": vm.activeTool = .freehand; return nil
+                    case "6": vm.activeTool = .spotlight; return nil
+                    case "7": vm.activeTool = .counter; return nil
+                    case "8": vm.activeTool = .text; return nil
+                    case "9": vm.activeTool = .redact; return nil
                     default: break
                     }
                 }
@@ -619,6 +652,11 @@ struct TintaApp: App {
                     viewModel.snapWindow()
                 }
                 .keyboardShortcut("w", modifiers: [.command, .shift])
+
+                Button("Snap Full Screen") {
+                    viewModel.snapFullScreen()
+                }
+                .keyboardShortcut("n", modifiers: [.command, .option])
 
                 Button("Snap in 3 Seconds") {
                     viewModel.snapWithTimer(seconds: 3)
@@ -770,6 +808,11 @@ struct TintaApp: App {
                 }
 
                 Divider()
+
+                Button("Pin Current Image on Top") {
+                    viewModel.pinCurrentImage()
+                }
+                .keyboardShortcut("p", modifiers: [.command, .option])
 
                 Button("Inspect OCR Text…") {
                     viewModel.openOCRInspector()

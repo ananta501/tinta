@@ -1076,6 +1076,47 @@ enum CanvasRenderer {
                 }
                 ctx.restoreGState()
 
+            case .freehand(let points, let brushStyle):
+                guard points.count >= 2 else { continue }
+                let qPoints = points.map { quartzPoint(from: $0, geom: geom, originalPixelSize: originalPixelSize) }
+                let path = CGMutablePath()
+                path.move(to: qPoints[0])
+                if qPoints.count == 2 {
+                    path.addLine(to: qPoints[1])
+                } else {
+                    for i in 1..<(qPoints.count - 1) {
+                        let mid = CGPoint(
+                            x: (qPoints[i].x + qPoints[i + 1].x) * 0.5,
+                            y: (qPoints[i].y + qPoints[i + 1].y) * 0.5
+                        )
+                        path.addQuadCurve(to: mid, control: qPoints[i])
+                    }
+                    path.addLine(to: qPoints[qPoints.count - 1])
+                }
+
+                let baseStroke = max(1.5, CGFloat(item.strokeWidth) * pxFactor)
+                ctx.saveGState()
+                ctx.setLineCap(.round)
+                ctx.setLineJoin(.round)
+                ctx.addPath(path)
+
+                switch brushStyle {
+                case .pen:
+                    ctx.setShadow(
+                        offset: CGSize(width: 0, height: -1.5 * renderScale),
+                        blur: 3.5 * renderScale,
+                        color: NSColor(calibratedWhite: 0.0, alpha: 0.24).cgColor
+                    )
+                    ctx.setStrokeColor(item.nsColor.cgColor)
+                    ctx.setLineWidth(baseStroke)
+                    ctx.strokePath()
+                case .highlighter:
+                    ctx.setStrokeColor(item.nsColor.withAlphaComponent(0.36).cgColor)
+                    ctx.setLineWidth(max(10.0 * pxFactor, baseStroke * 3.4))
+                    ctx.strokePath()
+                }
+                ctx.restoreGState()
+
             case .counter(let number):
                 let center = quartzPoint(from: item.start, geom: geom, originalPixelSize: originalPixelSize)
                 let radius = counterRadiusPoints(for: item.strokeWidth) * pxFactor

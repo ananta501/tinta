@@ -7,6 +7,12 @@ struct HotKeySpec: Codable, Equatable, Sendable {
     var carbonModifiers: UInt32
     var displayLabel: String
 
+    static let defaultSnapFullScreen = HotKeySpec(
+        keyCode: UInt32(kVK_ANSI_3),
+        carbonModifiers: UInt32(optionKey | shiftKey),
+        displayLabel: "⌥⇧3"
+    )
+
     static let defaultSnapArea = HotKeySpec(
         keyCode: UInt32(kVK_ANSI_4),
         carbonModifiers: UInt32(optionKey | shiftKey),
@@ -81,18 +87,22 @@ final class GlobalHotKeyManager: ObservableObject {
     private let enabledStorageKey = "tinta.globalHotKeysEnabled.v1"
     private let areaSpecStorageKey = "tinta.hotKey.snapArea.v1"
     private let windowSpecStorageKey = "tinta.hotKey.snapWindow.v1"
+    private let screenSpecStorageKey = "tinta.hotKey.snapScreen.v1"
     private let signature: OSType = 0x5449_4E54 // 'TINT'
     private var eventHandlerRef: EventHandlerRef?
     private var snapAreaHotKeyRef: EventHotKeyRef?
     private var snapWindowHotKeyRef: EventHotKeyRef?
+    private var snapScreenHotKeyRef: EventHotKeyRef?
 
     var onSnapAreaTriggered: (() -> Void)?
     var onSnapWindowTriggered: (() -> Void)?
+    var onSnapFullScreenTriggered: (() -> Void)?
     var onConfigurationChanged: (() -> Void)?
 
     @Published private(set) var isEnabled: Bool = true
     @Published private(set) var snapAreaSpec: HotKeySpec = .defaultSnapArea
     @Published private(set) var snapWindowSpec: HotKeySpec = .defaultSnapWindow
+    @Published private(set) var snapFullScreenSpec: HotKeySpec = .defaultSnapFullScreen
 
     private init() {
         if UserDefaults.standard.object(forKey: enabledStorageKey) != nil {
@@ -107,6 +117,10 @@ final class GlobalHotKeyManager: ObservableObject {
         if let data = UserDefaults.standard.data(forKey: windowSpecStorageKey),
            let decoded = try? JSONDecoder().decode(HotKeySpec.self, from: data) {
             self.snapWindowSpec = decoded
+        }
+        if let data = UserDefaults.standard.data(forKey: screenSpecStorageKey),
+           let decoded = try? JSONDecoder().decode(HotKeySpec.self, from: data) {
+            self.snapFullScreenSpec = decoded
         }
     }
 
@@ -179,9 +193,19 @@ final class GlobalHotKeyManager: ObservableObject {
         onConfigurationChanged?()
     }
 
+    func setSnapFullScreenSpec(_ spec: HotKeySpec) {
+        snapFullScreenSpec = spec
+        if let data = try? JSONEncoder().encode(spec) {
+            UserDefaults.standard.set(data, forKey: screenSpecStorageKey)
+        }
+        if isEnabled { registerHotKeys() }
+        onConfigurationChanged?()
+    }
+
     func resetToDefaults() {
         setSnapAreaSpec(.defaultSnapArea)
         setSnapWindowSpec(.defaultSnapWindow)
+        setSnapFullScreenSpec(.defaultSnapFullScreen)
     }
 
     private func registerHotKeys() {
@@ -206,6 +230,16 @@ final class GlobalHotKeyManager: ObservableObject {
             0,
             &snapWindowHotKeyRef
         )
+
+        let screenID = EventHotKeyID(signature: signature, id: 3)
+        RegisterEventHotKey(
+            snapFullScreenSpec.keyCode,
+            snapFullScreenSpec.carbonModifiers,
+            screenID,
+            GetApplicationEventTarget(),
+            0,
+            &snapScreenHotKeyRef
+        )
     }
 
     private func unregisterHotKeys() {
@@ -217,6 +251,10 @@ final class GlobalHotKeyManager: ObservableObject {
             UnregisterEventHotKey(ref)
             snapWindowHotKeyRef = nil
         }
+        if let ref = snapScreenHotKeyRef {
+            UnregisterEventHotKey(ref)
+            snapScreenHotKeyRef = nil
+        }
     }
 
     private func dispatchHotKey(id: UInt32) {
@@ -225,6 +263,8 @@ final class GlobalHotKeyManager: ObservableObject {
             onSnapAreaTriggered?()
         case 2:
             onSnapWindowTriggered?()
+        case 3:
+            onSnapFullScreenTriggered?()
         default:
             break
         }

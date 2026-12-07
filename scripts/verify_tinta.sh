@@ -25,7 +25,7 @@ echo "${ARCHS}" | grep -q "arm64"
 echo "${ARCHS}" | grep -q "x86_64"
 echo "✓ Verified Info.plist (${PLIST_NAME} v${PLIST_VER}, Build ${PLIST_BUILD}), Universal archs (${ARCHS}) & archive: $(ls -lh "${ZIP_FILE}" | awk '{print $5, $9}')"
 
-echo "==> [2/2] Compiling & running tinta 29-gate end-to-end non-regression suite..."
+echo "==> [2/2] Compiling & running tinta 30-gate end-to-end non-regression suite..."
 TEST_DIR="/tmp/tinta_regression_suite"
 rm -rf "${TEST_DIR}"
 mkdir -p "${TEST_DIR}"
@@ -447,7 +447,7 @@ func runMainActorComprehensiveGates() {
     vm.applyQuickFraming(padding: 56, inset: 20, radius: 16, shadow: 48)
     renderEditorSnapshot(mode: .light, tool: .select, size: NSSize(width: 1280, height: 780), filename: "tinta_atelier_light_verify.png")
     vm.resetStyleControls()
-    renderEditorSnapshot(mode: .dark, tool: .select, size: NSSize(width: 1248, height: 660), filename: "tinta_min1248_dark_verify.png")
+    renderEditorSnapshot(mode: .dark, tool: .select, size: NSSize(width: 1280, height: 680), filename: "tinta_min1280_dark_verify.png")
     renderEditorSnapshot(mode: .light, tool: .crop, size: NSSize(width: 1280, height: 780), filename: "tinta_crop_centered_verify.png")
     renderEditorSnapshot(mode: .dark, tool: .text, size: NSSize(width: 1280, height: 780), filename: "tinta_atelier_dark_verify.png")
 
@@ -721,7 +721,7 @@ func runMainActorComprehensiveGates() {
     let settingsHost = NSHostingView(rootView: StudioSettingsSheet(viewModel: vm))
     settingsHost.appearance = darkApp
     let settingsFit = settingsHost.fittingSize
-    settingsHost.frame = NSRect(origin: .zero, size: NSSize(width: 496, height: max(460, settingsFit.height)))
+    settingsHost.frame = NSRect(origin: .zero, size: NSSize(width: 520, height: max(560, settingsFit.height)))
     settingsHost.layoutSubtreeIfNeeded()
     RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.08))
     if let sRep = settingsHost.bitmapImageRepForCachingDisplay(in: settingsHost.bounds) {
@@ -731,11 +731,11 @@ func runMainActorComprehensiveGates() {
         }
     }
 
-    // Verify EditorView's enforced minimum fitting size is >= 1248x660 so macOS prevents shrinking to clip options
+    // Verify EditorView's enforced minimum fitting size is >= 1280x680 so macOS prevents shrinking to clip all 9 tools + Pin
     let minHost = NSHostingView(rootView: EditorView(viewModel: vm))
     let minFit = minHost.fittingSize
-    assert(minFit.width >= 1248, "Gate 27a: EditorView minWidth (\(minFit.width)) must be >= 1248 to prevent toolbar clipping!")
-    assert(minFit.height >= 660, "Gate 27b: EditorView minHeight (\(minFit.height)) must be >= 660!")
+    assert(minFit.width >= 1280, "Gate 27a: EditorView minWidth (\(minFit.width)) must be >= 1280 to prevent toolbar clipping!")
+    assert(minFit.height >= 680, "Gate 27b: EditorView minHeight (\(minFit.height)) must be >= 680!")
     // GATE 28: Multi-Shape (`Rectangle`, `Circle`, `Triangle`, `Diamond`, `Line`) & Fill Modes (`Outline`, `Tint`, `Solid`)
     vm.setWorkspaceMode(.studio)
     vm.loadDemoSample()
@@ -788,12 +788,58 @@ func runMainActorComprehensiveGates() {
     GlobalHotKeyManager.shared.resetToDefaults()
     assert(GlobalHotKeyManager.shared.snapAreaSpec == .defaultSnapArea && GlobalHotKeyManager.shared.snapWindowSpec == .defaultSnapWindow, "Gate 29d: hotkey reset")
     print("✓ Gate 29 PASSED: Quick Save Folder atomic export & Custom Global HotKey persistence/reset verified")
+
+    // GATE 30: Freehand Pen/Highlighter Bézier Render, Hide-After-Copy Hook, Snap Screen Hotkey & GitHub Update Semver Parser
+    vm.setWorkspaceMode(.studio)
+    vm.loadDemoSample()
+    vm.resetStyleControls()
+    let penStroke = AnnotationItem(
+        kind: .freehand(points: [CGPoint(x: 0.15, y: 0.25), CGPoint(x: 0.25, y: 0.30), CGPoint(x: 0.38, y: 0.22)], style: .pen),
+        start: CGPoint(x: 0.15, y: 0.25),
+        end: CGPoint(x: 0.38, y: 0.22),
+        color: inkBlueNS,
+        strokeWidth: 4.5
+    )
+    let hiStroke = AnnotationItem(
+        kind: .freehand(points: [CGPoint(x: 0.15, y: 0.42), CGPoint(x: 0.55, y: 0.42)], style: .highlighter),
+        start: CGPoint(x: 0.15, y: 0.42),
+        end: CGPoint(x: 0.55, y: 0.42),
+        color: NSColor(srgbRed: 0.98, green: 0.80, blue: 0.08, alpha: 1.0),
+        strokeWidth: 5.0
+    )
+    vm.annotations = [penStroke, hiStroke]
+    let freehandPNG = CanvasRenderer.renderPNGData(sourceImage: vm.sourceImage, analysis: vm.analysis, settings: vm.settings, annotations: vm.annotations)
+    assert(freehandPNG != nil && freehandPNG!.count > 5000, "Gate 30a: Freehand Pen & Highlighter render")
+    vm.toastMessage = nil
+    renderEditorSnapshot(mode: .dark, tool: .freehand, size: NSSize(width: 1280, height: 680), filename: "tinta_draw_mode_verify.png")
+
+    // Verify Hide-After-Copy callback fires when enabled
+    var didHideAfterCopy = false
+    vm.onHideStudioWindowRequested = { didHideAfterCopy = true }
+    vm.settings.hideWindowAfterCopy = true
+    vm.copyOutputToClipboard()
+    assert(didHideAfterCopy, "Gate 30b: hideWindowAfterCopy must invoke onHideStudioWindowRequested on Copy")
+    vm.settings.hideWindowAfterCopy = false
+
+    // Verify Snap Full Screen hotkey default & UpdateChecker semver + JSON parsing
+    assert(GlobalHotKeyManager.shared.snapFullScreenSpec.displayLabel == "⌥⇧3", "Gate 30c: Snap Screen default ⌥⇧3")
+    assert(UpdateCheckerService.isVersion("v1.0.1", newerThan: "1.0.0") == true, "Gate 30d: semver patch bump")
+    assert(UpdateCheckerService.isVersion("1.1.0", newerThan: "1.0.50") == true, "Gate 30e: semver minor bump")
+    assert(UpdateCheckerService.isVersion("1.0.0", newerThan: "1.0.0") == false, "Gate 30f: equal version not newer")
+    let sampleGHJSON = #"{"tag_name":"v1.0.5","html_url":"https://github.com/ananta501/tinta/releases/tag/v1.0.5"}"#.data(using: .utf8)!
+    let parsedRel = UpdateCheckerService.parseLatestReleaseJSON(sampleGHJSON)
+    assert(parsedRel?.version == "1.0.5", "Gate 30g: GitHub latest release JSON parse")
+
+    vm.clearAllAnnotations()
+    vm.activeTool = .select
+    vm.settings.themeMode = .system
+    print("✓ Gate 30 PASSED: Freehand Pen/Highlighter, Hide-After-Copy, Snap Screen ⌥⇧3 & GitHub Update Checker verified")
 }
 
 MainActor.assumeIsolated {
     runMainActorComprehensiveGates()
 }
-print("ALL 29 TINTA STUDIO + PAINT MODE GATES PASSED!")
+print("ALL 30 TINTA STUDIO + PAINT MODE GATES PASSED!")
 EOF
 
 SWIFT_SRC=()

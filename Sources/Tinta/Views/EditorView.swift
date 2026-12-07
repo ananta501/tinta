@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 struct EditorView: View {
     @ObservedObject var viewModel: EditorViewModel
+    @ObservedObject private var updateChecker = UpdateCheckerService.shared
 
     private let quickAnnotationColors: [Color] = [
         Color(red: 0.169, green: 0.231, blue: 1.00), // tinta Ink Blue (#2B3BFF)
@@ -21,18 +22,18 @@ struct EditorView: View {
             AppleMusicLeftRail(viewModel: viewModel, theme: theme)
 
             // ZONE 2: Single Calm Frosted Header + Serene Canvas with Liquid Glass Capsules
-            // Minimum 772pt center guarantees ALL full-label top tools, Paint bar, and bottom HUD options render cleanly.
+            // Minimum 804pt center guarantees ALL 9 full-label tools, Pin, Paint bar, and bottom HUD render cleanly.
             VStack(spacing: 0) {
                 atelierTopHeader(theme: theme)
                 canvasViewport(theme: theme)
             }
-            .frame(minWidth: 772, maxWidth: .infinity, maxHeight: .infinity)
+            .frame(minWidth: 804, maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
 
             // ZONE 3: Settled, Flat Frosted Styling Sheet
             InspectorSidebar(viewModel: viewModel, theme: theme)
         }
-        .frame(minWidth: 1248, maxWidth: .infinity, minHeight: 660, maxHeight: .infinity)
+        .frame(minWidth: 1280, maxWidth: .infinity, minHeight: 680, maxHeight: .infinity)
         .preferredColorScheme(viewModel.effectiveColorScheme)
         .sheet(isPresented: $viewModel.isShowingOCRSheet) {
             OCRInspectorSheet(viewModel: viewModel)
@@ -142,8 +143,22 @@ struct EditorView: View {
 
             Spacer(minLength: 4)
 
-            // Liquid Glass Drag, Copy & Save Island
+            // Liquid Glass Pin, Drag, Copy & Save Island
             HStack(spacing: 3) {
+                Button {
+                    viewModel.pinCurrentImage()
+                } label: {
+                    Image(systemName: "pin")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundColor(theme.primaryText.opacity(0.84))
+                        .frame(width: 24, height: 22)
+                        .background(Capsule().fill(theme.subtleTrackFill))
+                }
+                .buttonStyle(.plain)
+                .fixedSize()
+                .pointingHandCursor()
+                .help("Pin screenshot as Always-on-Top floating window (⌥⌘P)")
+
                 HStack(spacing: 3.5) {
                     Image(systemName: "hand.draw")
                         .font(.system(size: 10, weight: .semibold))
@@ -255,20 +270,33 @@ struct EditorView: View {
     private func contextualCapsuleContent(theme: StudioTheme, compact: Bool) -> some View {
         HStack(spacing: compact ? 5 : 7) {
             if viewModel.activeTool == .crop {
-                Button(viewModel.croppingPaintItemID != nil ? "Apply Item Crop" : "Apply Crop") {
+                Button {
                     viewModel.applyCrop()
+                } label: {
+                    Text(viewModel.croppingPaintItemID != nil ? "Apply Item Crop" : "Apply Crop")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(theme.brandSolidFill))
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(theme.brandAccent)
-                .controlSize(.small)
+                .buttonStyle(.plain)
                 .fixedSize()
+                .pointingHandCursor()
 
-                Button("Reset Crop") {
+                Button {
                     viewModel.resetCrop()
+                } label: {
+                    Text("Reset Crop")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundColor(theme.primaryText)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(theme.subtleTrackFill))
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                .buttonStyle(.plain)
                 .fixedSize()
+                .pointingHandCursor()
 
                 if !compact {
                     Text(viewModel.croppingPaintItemID != nil
@@ -352,12 +380,19 @@ struct EditorView: View {
                 .fixedSize()
 
                 if viewModel.isSelectedAnnotationText && !viewModel.isInlineTextEditing {
-                    Button("Edit") {
+                    Button {
                         viewModel.beginEditingSelectedTextAnnotation()
+                    } label: {
+                        Text("Edit")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundColor(theme.primaryText)
+                            .padding(.horizontal, 8.5)
+                            .padding(.vertical, 3.5)
+                            .background(Capsule().fill(theme.subtleTrackFill))
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.mini)
+                    .buttonStyle(.plain)
                     .fixedSize()
+                    .pointingHandCursor()
                 }
 
             } else if viewModel.activeTool == .redact || viewModel.isSelectedAnnotationRedact {
@@ -481,6 +516,58 @@ struct EditorView: View {
                     }
                     .fixedSize()
                 }
+
+            } else if viewModel.activeTool == .freehand || viewModel.isSelectedAnnotationFreehand {
+                ColorPicker("", selection: $viewModel.annotationColor, supportsOpacity: false)
+                    .labelsHidden()
+                    .fixedSize()
+                    .help("Brush color")
+
+                if !compact {
+                    quickColorDots(theme: theme)
+                }
+
+                Rectangle().fill(theme.hairline).frame(width: 1, height: 14)
+
+                HStack(spacing: 2) {
+                    ForEach(DrawBrushStyle.allCases) { style in
+                        let active = (viewModel.drawBrushStyle == style)
+                        Button {
+                            viewModel.drawBrushStyle = style
+                        } label: {
+                            HStack(spacing: 3.5) {
+                                Image(systemName: style == .pen ? "pencil.tip" : "highlighter")
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                Text(style.rawValue)
+                                    .font(.system(size: 10.5, weight: active ? .semibold : .medium))
+                            }
+                            .foregroundColor(active ? theme.activeToolPillText : theme.secondaryText)
+                            .padding(.horizontal, 7.5)
+                            .padding(.vertical, 3)
+                            .background(
+                                Capsule()
+                                    .fill(active ? theme.activeToolPillFill : Color.clear)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .fixedSize()
+                        .pointingHandCursor()
+                    }
+                }
+                .fixedSize()
+
+                Rectangle().fill(theme.hairline).frame(width: 1, height: 14)
+
+                HStack(spacing: 5) {
+                    Text("Size")
+                        .font(.system(size: 10.5))
+                        .foregroundColor(theme.secondaryText)
+                        .fixedSize()
+                    Slider(value: $viewModel.strokeWidth, in: 1...12)
+                        .controlSize(.mini)
+                        .frame(width: compact ? 44 : 56)
+                }
+                .fixedSize()
 
             } else if viewModel.activeTool == .spotlight {
                 Text(compact ? "Drag area to spotlight" : "Drag around any UI area to dim surroundings by 52%")
@@ -728,12 +815,19 @@ struct EditorView: View {
                         .lineLimit(1)
                         .fixedSize()
                 } else if viewModel.hasActiveManualCrop {
-                    Button("Reset Crop") {
+                    Button {
                         viewModel.resetCrop()
+                    } label: {
+                        Text("Reset Crop")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundColor(theme.primaryText)
+                            .padding(.horizontal, 8.5)
+                            .padding(.vertical, 3.5)
+                            .background(Capsule().fill(theme.subtleTrackFill))
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.mini)
+                    .buttonStyle(.plain)
                     .fixedSize()
+                    .pointingHandCursor()
                 }
             }
 
@@ -973,15 +1067,58 @@ struct EditorView: View {
                             .font(.system(size: 11, weight: .medium))
                             .foregroundColor(theme.primaryText)
 
-                        Button("Paste") {
+                        Button {
                             viewModel.acceptPendingClipboardImage()
+                        } label: {
+                            Text("Paste")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 3.5)
+                                .background(Capsule().fill(theme.brandSolidFill))
                         }
-                        .buttonStyle(.borderedProminent)
-                        .tint(theme.brandAccent)
-                        .controlSize(.mini)
+                        .buttonStyle(.plain)
+                        .pointingHandCursor()
 
                         Button {
                             viewModel.dismissPendingClipboardBanner()
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 9.5, weight: .bold))
+                                .foregroundColor(theme.secondaryText)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6.5)
+                    .liquidGlass(isDark: theme.isDark)
+                    .transition(.opacity)
+                }
+
+                if let update = updateChecker.availableUpdate {
+                    HStack(spacing: 8) {
+                        Image(systemName: "arrow.down.circle.fill")
+                            .font(.system(size: 11.5))
+                            .foregroundColor(theme.brandAccent)
+                        Text("Tinta v\(update.version) is available")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundColor(theme.primaryText)
+
+                        Button {
+                            updateChecker.openDownloadPage()
+                        } label: {
+                            Text("Download")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 3.5)
+                                .background(Capsule().fill(theme.brandSolidFill))
+                        }
+                        .buttonStyle(.plain)
+                        .pointingHandCursor()
+
+                        Button {
+                            updateChecker.dismissBanner()
                         } label: {
                             Image(systemName: "xmark")
                                 .font(.system(size: 9.5, weight: .bold))
@@ -1478,6 +1615,19 @@ struct EditorView: View {
                 drawHandle(at: CGPoint(x: rect.maxX, y: rect.minY))
                 drawHandle(at: CGPoint(x: rect.minX, y: rect.maxY))
                 drawHandle(at: CGPoint(x: rect.maxX, y: rect.maxY))
+
+            case .freehand:
+                let box = item.normalizedBoundingBox
+                let tl = mapper.localCanvasPoint(fromSourceNormalized: CGPoint(x: box.minX, y: box.minY))
+                let br = mapper.localCanvasPoint(fromSourceNormalized: CGPoint(x: box.maxX, y: box.maxY))
+                let pad: CGFloat = 6.0
+                let rect = CGRect(
+                    x: min(tl.x, br.x) - pad,
+                    y: min(tl.y, br.y) - pad,
+                    width: max(14, abs(br.x - tl.x) + pad * 2.0),
+                    height: max(14, abs(br.y - tl.y) + pad * 2.0)
+                )
+                strokeSelectionPath(Path(roundedRect: rect, cornerRadius: 6))
 
             case .arrow:
                 let p1 = mapper.localCanvasPoint(fromSourceNormalized: item.start)

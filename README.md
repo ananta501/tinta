@@ -6,13 +6,13 @@
   </picture>
 </p>
 
-<h1 align="center">Tinta 1.0.0</h1>
+<h1 align="center">Tinta 1.0.1</h1>
 
 <p align="center"><strong>Screenshots, inked your way.</strong></p>
 
 <p align="center">
   <a href="#license"><img src="https://img.shields.io/badge/License-GPL--3.0--or--later-2ea44f" alt="License: GPL-3.0-or-later" /></a>
-  <a href="https://github.com/ananta501/tinta/releases/latest"><img src="https://img.shields.io/badge/Download-v1.0.0%20Universal%20macOS-2B3BFF" alt="Download Tinta v1.0.0" /></a>
+  <a href="https://github.com/ananta501/tinta/releases/latest"><img src="https://img.shields.io/badge/Download-v1.0.1%20Universal%20macOS-2B3BFF" alt="Download Tinta v1.0.1" /></a>
   <a href="#what-tinta-can-do"><img src="https://img.shields.io/badge/Price-100%25%20Free%20%C2%B7%20Zero%20Watermark-0B1240" alt="100% Free Forever" /></a>
   <a href="https://tako.id/ananta501"><img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-tako.id%2Fananta501-FF813F?logo=buy-me-a-coffee&logoColor=white" alt="Buy Me a Coffee" /></a>
 </p>
@@ -27,9 +27,9 @@ Tinta is a 100% free, local-first screenshot app for Mac. Capture an area or a w
 | :---: | :---: |
 | ![Tinta Studio Light](Assets/screenshots/01-studio-light.png) | ![Tinta Studio Dark](Assets/screenshots/02-studio-dark.png) |
 
-| Paint Mode (Multi-Screenshot Resizable Board) | Multi-Shape Mode (`Outline · Tint · Solid`) |
+| Paint Mode (Multi-Screenshot Resizable Board) | Multi-Shape & Freehand Draw (`Pen · Highlighter`) |
 | :---: | :---: |
-| ![Tinta Paint Mode](Assets/screenshots/03-paint-mode.png) | ![Tinta Multi-Shape Mode](Assets/screenshots/04-shapes.png) |
+| ![Tinta Paint Mode](Assets/screenshots/03-paint-mode.png) | ![Tinta Freehand Draw & Shapes](Assets/screenshots/04-shapes.png) |
 
 <p align="center">
   <strong>Settings (`⌘,`) — Auto System Theme, Global Shortcuts & Export Defaults</strong><br /><br />
@@ -53,13 +53,15 @@ Tinta means **"ink"** in Indonesian. It's the ink you put on your screenshots.
 
 ---
 
-## What's in 1.0.0
+## What's new in 1.0.1
 
-- **Clean Tinta identity:** Cursor-tip ink drop icon and Ink Blue (`#2B3BFF`) / Navy (`#0B1240`) / Periwinkle (`#8C96FF`) / Paper (`#F1F2FF`) palette across Light and Dark frosted modes.
-- **Flush (`0px`) default canvas** so screenshots open crisp and edge-to-edge right away, with 1-click Compact, Balanced, and Spacious framing whenever you want a backdrop.
-- **Multi-Shape Mode (`4`):** Rectangle, Circle, Triangle, Diamond, and Line — with **Outline**, **Tint**, and **100% Solid** fill modes plus `⇧` snap for perfect squares, circles, and 45° lines.
-- **Paint Mode (`⇧⌘P`):** Plain white resizable multi-screenshot workspace with 5 MS-Paint edge/corner grips, smart snap-to-right or stack placement, magnetic alignment guides, per-screenshot Crop, and `Flat / Border / Shadow` card styles.
-- **Native macOS polish:** True Universal Binary (`Apple Silicon + Intel`), single-window lifecycle (reopening from Dock/minimized never spawns duplicate windows), **Quick Save Folder** for instant `⌘S` saves, **Custom Global Shortcuts** in Settings, full-res Finder `⌘C` image paste, Finder "Open With → tinta" & multi-image Dock drop, and live `Auto` / `Light` / `Dark` system theme detection.
+- **Freehand Draw Tool (`5`):** Smooth Bézier **Pen** for quick circling/sketches and translucent **Highlighter** marker that keeps text underneath crisp and readable.
+- **Pin / Float Screenshot on Top (`⌥⌘P`):** 1-click **Pin** button pops the current screenshot into a borderless Always-on-Top floating window (drag anywhere, adjust opacity on hover, double-click or `Esc` to close).
+- **Snap Full Screen (`⌥⇧3`):** Completes the native macOS capture trio (`Snap Area`, `Snap Window`, `Snap Screen`, plus `3s Timer`) — all customizable in Settings.
+- **Hide Window After Copy (`⌘C`) Toggle:** Optional Shottr/CleanShot-style flow that immediately returns focus to your previous app after copying so you can paste right away.
+- **Launch at Login (`SMAppService.mainApp`):** Native macOS 13+ toggle in Settings so global capture shortcuts stay ready automatically after restarting your Mac.
+- **Privacy-First Update Checker:** Manual **Check for Updates…** in the Menu Bar & Settings plus an opt-in launch check (off by default, zero telemetry) querying GitHub Releases.
+- **UI Polish:** Concentric `Capsule()` pill buttons inside all floating Liquid Glass capsules (`Apply Crop`, `Reset Crop`, `Edit`, `Paste`, `Download`).
 
 ---
 
@@ -68,6 +70,7 @@ Tinta means **"ink"** in Indonesian. It's the ink you put on your screenshots.
 ### Capture
 - **Snap Area (`⌥⇧4` / `⌘N`):** Drag to capture any part of the screen (press `Space` to pick a window).
 - **Snap Window (`⌥⇧5` / `⇧⌘W`):** Capture a single window directly.
+- **Snap Full Screen (`⌥⇧3` / `⌥⌘N`):** Capture the full display immediately.
 - **3s Timer (`⇧⌘N`):** Capture after a 3-second delay for dropdown menus and hover states.
 - **Paste Clipboard (`⌘V`):** Bring in any copied image or Finder image file at full resolution. Tinta notices when a new image is on the clipboard and offers to paste it.
 - **Open Image (`⌘O`) / Drag & Drop:** Open or drop single images into Studio, or drop **2+ images** at once to arrange them automatically in Paint Mode.
@@ -89,10 +92,11 @@ Tinta means **"ink"** in Indonesian. It's the ink you put on your screenshots.
 - **Select (`1`) & Crop (`2`):** Move, proportionally resize (`⌥` free aspect), reorder layers, duplicate (`⌘D`), or non-destructively crop any individual screenshot on the board.
 - **Arrow (`3`):** Crisp arrows with `⇧` 45° angle snapping.
 - **Shape (`4`):** Rectangle, Circle, Triangle, Diamond, and Line with **Outline**, **Tint**, and **Solid** fill modes.
-- **Focus (`5`):** Spotlight one area by dimming the surroundings.
-- **Step (`6`):** Auto-incrementing numbered badges (`1, 2, 3…`) with 4-corner drag scaling.
-- **Text (`7`):** Live on-canvas WYSIWYG text (`10pt–96pt`, `⇧⏎` multi-line) with Clear, Glass, or Pill styles.
-- **Redact (`8`):** Pixelate (scrambled mosaic), Blur, or Solid color bars.
+- **Draw (`5`):** Freehand **Pen** (smooth Bézier strokes) and translucent **Highlighter** marker.
+- **Focus (`6`):** Spotlight one area by dimming the surroundings.
+- **Step (`7`):** Auto-incrementing numbered badges (`1, 2, 3…`) with 4-corner drag scaling.
+- **Text (`8`):** Live on-canvas WYSIWYG text (`10pt–96pt`, `⇧⏎` multi-line) with Clear, Glass, or Pill styles.
+- **Redact (`9`):** Pixelate (scrambled mosaic), Blur, or Solid color bars.
 - Full **Undo (`⌘Z`) / Redo (`⇧⌘Z`)**, keyboard arrow nudging (`⇧` for 10px steps), and **Clear All**.
 
 ### Vision AI (100% On-Device)
@@ -113,14 +117,16 @@ Tinta means **"ink"** in Indonesian. It's the ink you put on your screenshots.
 |---|---|
 | Snap Area (Global — works from any app) | `⌥⇧4` (or `⌘N` inside Tinta) |
 | Snap Window (Global — works from any app) | `⌥⇧5` (or `⇧⌘W` inside Tinta) |
+| Snap Full Screen (Global — works from any app) | `⌥⇧3` (or `⌥⌘N` inside Tinta) |
 | 3s Timer Snap | `⇧⌘N` |
 | Paste Clipboard | `⌘V` |
 | Open Image… | `⌘O` |
 | Switch Studio / Paint Mode | `⇧⌘P` |
+| Pin Current Image on Top | `⌥⌘P` |
 | Auto-Redact (Vision AI) | `⌘R` |
 | Copy OCR Text | `⇧⌘C` |
 | OCR Inspector | `⇧⌘T` |
-| Tools (Select, Crop, Arrow, Shape, Focus, Step, Text, Redact) | `1`–`8` (or `⌘1`–`⌘8`) |
+| Tools (Select, Crop, Arrow, Shape, Draw, Focus, Step, Text, Redact) | `1`–`9` (or `⌘1`–`⌘9`) |
 | Hold to Peek Original | `Space` |
 | Undo / Redo | `⌘Z` / `⇧⌘Z` |
 | Duplicate / Delete Selected | `⌘D` / `⌫` |
@@ -134,13 +140,13 @@ Tinta means **"ink"** in Indonesian. It's the ink you put on your screenshots.
 
 - **macOS:** macOS 13.0 Ventura or newer (`13 Ventura`, `14 Sonoma`, `15 Sequoia`, `26 Tahoe+`)
 - **Architecture:** **Universal Binary** — native **Apple Silicon** (`M1–M5`, `arm64`) **and Intel** (`x86_64`)
-- **Download:** [Download Tinta 1.0.0 (Universal `.dmg` & `.zip`)](https://github.com/ananta501/tinta/releases/latest)
+- **Download:** [Download Tinta 1.0.1 (Universal `.dmg` & `.zip`)](https://github.com/ananta501/tinta/releases/latest)
 
 ### First-Launch Gatekeeper & Safe Installation
 
 Because Tinta is **100% free open-source software** signed ad-hoc (without a paid Apple Developer ID subscription), macOS adds a quarantine flag to downloaded `.dmg` / `.zip` releases on first launch:
 
-- **Option A (Recommended — `.dmg`):** Open `Tinta-1.0.0-Universal-macOS.dmg` and drag **Tinta.app** into **Applications**, then open it once and click **Open Anyway** in **System Settings → Privacy & Security**.
+- **Option A (Recommended — `.dmg`):** Open `Tinta-1.0.1-Universal-macOS.dmg` and drag **Tinta.app** into **Applications**, then open it once and click **Open Anyway** in **System Settings → Privacy & Security**.
 - **Option B (Terminal — instant, zero prompts):**
 
 ```bash
@@ -196,7 +202,7 @@ Tinta is **100% free and open-source forever** under `GPL-3.0-or-later` — no t
 No Xcode installation is required — macOS Command Line Tools (`xcode-select --install`) are sufficient:
 
 ```bash
-# Run full Release build + 28-gate end-to-end verification suite
+# Run full Release build + 30-gate end-to-end verification suite
 ./scripts/verify_tinta.sh
 
 # Package drag-to-Applications .dmg installer + SHA256SUMS.txt
@@ -240,4 +246,4 @@ Tinta is the Mac screenshot app for people who miss MS Paint: capture, make it p
 Capture an area or a window, style it in Studio with backgrounds, padding and shadows, then arrange and mark it up in Paint with arrows, shapes, steps and text. Tinta can also hide private details and copy text from your screenshots.
 
 **Social post**
-I switched to Mac and missed one thing from Windows: pasting screenshots into Paint and drawing arrows on them. So I built my own app. Meet Tinta (Indonesian for "ink"): capture, style and mark up screenshots in one window. Version 1.0.0 is out now.
+I switched to Mac and missed one thing from Windows: pasting screenshots into Paint and drawing arrows on them. So I built my own app. Meet Tinta (Indonesian for "ink"): capture, style and mark up screenshots in one window. Version 1.0.1 is out now.

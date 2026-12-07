@@ -155,6 +155,13 @@ final class EditorViewModel: ObservableObject {
         }
     }
 
+    @Published var drawBrushStyle: DrawBrushStyle = .pen {
+        didSet {
+            guard !isSyncingInspector else { return }
+            applyFreehandStyleToSelectionIfNeeded()
+        }
+    }
+
     // Inline Canvas Text Editor State
     @Published var isInlineTextEditing: Bool = false
     @Published var inlineTextValue: String = "" {
@@ -199,9 +206,12 @@ final class EditorViewModel: ObservableObject {
     private var movingOriginalStart: CGPoint?
     private var movingOriginalEnd: CGPoint?
     private var movingOriginalBox: CGRect?
+    private var movingOriginalFreehandPoints: [CGPoint]?
+    private var activeFreehandPoints: [CGPoint] = []
     private var didPushUndoForCurrentDrag: Bool = false
     private(set) var currentDragAction: SelectionDragAction = .none
     var onPresentStudioWindowRequested: (() -> Void)?
+    var onHideStudioWindowRequested: (() -> Void)?
     private var lastClickTime: Date = .distantPast
     private var lastClickID: UUID? = nil
 
@@ -378,6 +388,13 @@ final class EditorViewModel: ObservableObject {
         return false
     }
 
+    var isSelectedAnnotationFreehand: Bool {
+        guard let id = selectedAnnotationID,
+              let item = annotations.first(where: { $0.id == id }) else { return false }
+        if case .freehand = item.kind { return true }
+        return false
+    }
+
     var isSelectedAnnotationCounter: Bool {
         guard let id = selectedAnnotationID,
               let item = annotations.first(where: { $0.id == id }) else { return false }
@@ -451,6 +468,12 @@ final class EditorViewModel: ObservableObject {
                             x: (margin + ann.end.x * imgW) / initBoardW,
                             y: (margin + ann.end.y * imgH) / initBoardH
                         )
+                        if case .freehand(let pts, let style) = ann.kind {
+                            copy.kind = .freehand(
+                                points: pts.map { CGPoint(x: (margin + $0.x * imgW) / initBoardW, y: (margin + $0.y * imgH) / initBoardH) },
+                                style: style
+                            )
+                        }
                         return copy
                     }
                 }
@@ -517,6 +540,16 @@ final class EditorViewModel: ObservableObject {
                             x: subCrop.minX + relEndX * subCrop.width,
                             y: subCrop.minY + relEndY * subCrop.height
                         )
+                        if case .freehand(let pts, let style) = ann.kind {
+                            copy.kind = .freehand(
+                                points: pts.map { p in
+                                    let rx = min(1.0, max(0.0, (p.x * bw - f.minX) / f.width))
+                                    let ry = min(1.0, max(0.0, (p.y * bh - f.minY) / f.height))
+                                    return CGPoint(x: subCrop.minX + rx * subCrop.width, y: subCrop.minY + ry * subCrop.height)
+                                },
+                                style: style
+                            )
+                        }
                         return copy
                     }
                 }
@@ -727,6 +760,16 @@ final class EditorViewModel: ObservableObject {
             let ey = (item.end.y * oldSize.height + pixelShiftY) / newSize.height
             copy.start = CGPoint(x: min(1.0, max(0.0, sx)), y: min(1.0, max(0.0, sy)))
             copy.end = CGPoint(x: min(1.0, max(0.0, ex)), y: min(1.0, max(0.0, ey)))
+            if case .freehand(let pts, let style) = item.kind {
+                copy.kind = .freehand(
+                    points: pts.map { p in
+                        let px = (p.x * oldSize.width + pixelShiftX) / newSize.width
+                        let py = (p.y * oldSize.height + pixelShiftY) / newSize.height
+                        return CGPoint(x: min(1.0, max(0.0, px)), y: min(1.0, max(0.0, py)))
+                    },
+                    style: style
+                )
+            }
             return copy
         }
     }
@@ -878,7 +921,7 @@ final class EditorViewModel: ObservableObject {
             }
             return .iBeam
 
-        case .arrow, .rectangle, .spotlight, .counter, .redact:
+        case .arrow, .rectangle, .freehand, .spotlight, .counter, .redact:
             return .crosshair
 
         case .select:
@@ -1197,6 +1240,12 @@ final class EditorViewModel: ObservableObject {
             var item = annotations[idx]
             item.start = CGPoint(x: min(1.0, max(0.0, item.start.x + du)), y: min(1.0, max(0.0, item.start.y + dv)))
             item.end = CGPoint(x: min(1.0, max(0.0, item.end.x + du)), y: min(1.0, max(0.0, item.end.y + dv)))
+            if case .freehand(let pts, let style) = item.kind {
+                item.kind = .freehand(
+                    points: pts.map { CGPoint(x: min(1.0, max(0.0, $0.x + du)), y: min(1.0, max(0.0, $0.y + dv))) },
+                    style: style
+                )
+            }
             annotations[idx] = item
             return
         }
@@ -1224,6 +1273,12 @@ final class EditorViewModel: ObservableObject {
                     return acc
                 } + 1
                 newKind = .counter(number: nextNum)
+            }
+            if case .freehand(let pts, let style) = item.kind {
+                newKind = .freehand(
+                    points: pts.map { CGPoint(x: min(0.99, $0.x + offsetU), y: min(0.99, $0.y + offsetV)) },
+                    style: style
+                )
             }
             let clone = AnnotationItem(
                 kind: newKind,
@@ -1329,6 +1384,11 @@ final class EditorViewModel: ObservableObject {
                     movingOriginalStart = annotations[idx].start
                     movingOriginalEnd = annotations[idx].end
                     movingOriginalBox = annotations[idx].normalizedBoundingBox
+                    if case .freehand(let pts, _) = annotations[idx].kind {
+                        movingOriginalFreehandPoints = pts
+                    } else {
+                        movingOriginalFreehandPoints = nil
+                    }
                     syncInspectorFromSelected()
                 } else if workspaceMode == .paint,
                           let pSelID = selectedPaintItemID,
@@ -1424,6 +1484,17 @@ final class EditorViewModel: ObservableObject {
                             x: min(1.0, max(0.0, (ann.end.x * initBoard.width + shiftX) / nextSize.width)),
                             y: min(1.0, max(0.0, (ann.end.y * initBoard.height + shiftY) / nextSize.height))
                         )
+                        if case .freehand(let pts, let style) = ann.kind {
+                            copy.kind = .freehand(
+                                points: pts.map { p in
+                                    CGPoint(
+                                        x: min(1.0, max(0.0, (p.x * initBoard.width + shiftX) / nextSize.width)),
+                                        y: min(1.0, max(0.0, (p.y * initBoard.height + shiftY) / nextSize.height))
+                                    )
+                                },
+                                style: style
+                            )
+                        }
                         return copy
                     }
                     paintBoardSize = nextSize
@@ -1511,6 +1582,12 @@ final class EditorViewModel: ObservableObject {
                     x: min(1.0, max(0.0, origEnd.x + dx)),
                     y: min(1.0, max(0.0, origEnd.y + dy))
                 )
+                if case .freehand(_, let style) = updated.kind, let origPts = movingOriginalFreehandPoints {
+                    updated.kind = .freehand(
+                        points: origPts.map { CGPoint(x: min(1.0, max(0.0, $0.x + dx)), y: min(1.0, max(0.0, $0.y + dy))) },
+                        style: style
+                    )
+                }
             case .moveStart:
                 if shiftHeld {
                     let endLocal = mapper.localCanvasPoint(fromSourceNormalized: updated.end)
@@ -1575,6 +1652,23 @@ final class EditorViewModel: ObservableObject {
                 kind: .shape(kind: shapeKind, fillStyle: shapeFillStyle),
                 start: startUV,
                 end: currentUV,
+                color: NSColor(annotationColor),
+                strokeWidth: strokeWidth,
+                fontSize: textFontSize
+            )
+
+        case .freehand:
+            CursorManager.apply(.crosshair)
+            if activeFreehandPoints.isEmpty {
+                activeFreehandPoints = [startUV]
+            }
+            if let last = activeFreehandPoints.last, hypot(currentUV.x - last.x, currentUV.y - last.y) >= 0.0025 {
+                activeFreehandPoints.append(currentUV)
+            }
+            draftAnnotation = AnnotationItem(
+                kind: .freehand(points: activeFreehandPoints, style: drawBrushStyle),
+                start: activeFreehandPoints.first ?? startUV,
+                end: activeFreehandPoints.last ?? currentUV,
                 color: NSColor(annotationColor),
                 strokeWidth: strokeWidth,
                 fontSize: textFontSize
@@ -1700,6 +1794,8 @@ final class EditorViewModel: ObservableObject {
             movingOriginalStart = nil
             movingOriginalEnd = nil
             movingOriginalBox = nil
+            movingOriginalFreehandPoints = nil
+            activeFreehandPoints = []
             paintDragOriginalItemFrame = nil
             boardResizeStartSize = nil
             boardResizeBaseItems = []
@@ -1747,6 +1843,16 @@ final class EditorViewModel: ObservableObject {
                     selectedAnnotationID = nil
                     selectedPaintItemID = nil
                 }
+            }
+
+        case .freehand:
+            if let draft = draftAnnotation, case .freehand(let pts, _) = draft.kind, pts.count >= 2 {
+                draftAnnotation = nil
+                pushUndoSnapshot()
+                annotations.append(draft)
+                selectedAnnotationID = draft.id
+            } else {
+                draftAnnotation = nil
             }
 
         case .arrow, .rectangle, .spotlight, .redact:
@@ -1867,6 +1973,9 @@ final class EditorViewModel: ObservableObject {
             }
             return nil
 
+        case .freehand:
+            return nil
+
         case .counter:
             let normBox = CanvasRenderer.counterNormalizedBoundingBox(
                 for: item,
@@ -1958,6 +2067,13 @@ final class EditorViewModel: ObservableObject {
                     }
                 } else {
                     return item.id
+                }
+            case .freehand(let pts, _):
+                guard pts.count >= 2 else { continue }
+                for i in 0..<(pts.count - 1) {
+                    if distanceToSegment(p: uv, a: pts[i], b: pts[i + 1]) < 0.022 {
+                        return item.id
+                    }
                 }
             case .arrow:
                 if distanceToSegment(p: uv, a: item.start, b: item.end) < 0.024 {
@@ -2137,6 +2253,8 @@ final class EditorViewModel: ObservableObject {
         case .shape(let sKind, let fillStyle):
             shapeKind = sKind
             shapeFillStyle = fillStyle
+        case .freehand(_, let brushStyle):
+            drawBrushStyle = brushStyle
         case .text(_, let bgStyle):
             textBgStyle = bgStyle
         case .arrow, .counter, .spotlight:
@@ -2175,6 +2293,13 @@ final class EditorViewModel: ObservableObject {
               let idx = annotations.firstIndex(where: { $0.id == id }),
               case .shape = annotations[idx].kind else { return }
         annotations[idx].kind = .shape(kind: shapeKind, fillStyle: shapeFillStyle)
+    }
+
+    private func applyFreehandStyleToSelectionIfNeeded() {
+        guard let id = selectedAnnotationID,
+              let idx = annotations.firstIndex(where: { $0.id == id }),
+              case .freehand(let pts, _) = annotations[idx].kind else { return }
+        annotations[idx].kind = .freehand(points: pts, style: drawBrushStyle)
     }
 
     private func applyTextBgStyleToSelectionIfNeeded() {
@@ -2362,6 +2487,7 @@ final class EditorViewModel: ObservableObject {
         var redactStyleRaw: String
         var themeModeRaw: String?
         var quickSaveFolderPath: String?
+        var hideWindowAfterCopy: Bool?
     }
 
     private func loadWorkflowPreferences() {
@@ -2379,6 +2505,7 @@ final class EditorViewModel: ObservableObject {
             settings.themeMode = tm
         }
         settings.quickSaveFolderPath = decoded.quickSaveFolderPath
+        settings.hideWindowAfterCopy = decoded.hideWindowAfterCopy ?? false
     }
 
     private func persistWorkflowPreferences() {
@@ -2391,7 +2518,8 @@ final class EditorViewModel: ObservableObject {
             textBgStyleRaw: textBgStyle.rawValue,
             redactStyleRaw: redactStyle.rawValue,
             themeModeRaw: settings.themeMode.rawValue,
-            quickSaveFolderPath: settings.quickSaveFolderPath
+            quickSaveFolderPath: settings.quickSaveFolderPath,
+            hideWindowAfterCopy: settings.hideWindowAfterCopy
         )
         if let data = try? JSONEncoder().encode(prefs) {
             UserDefaults.standard.set(data, forKey: prefsStorageKey)
@@ -2452,6 +2580,31 @@ final class EditorViewModel: ObservableObject {
                 onPresentStudioWindowRequested?()
             }
         }
+    }
+
+    func snapFullScreen() {
+        Task {
+            if let img = await CaptureService.captureScreen(mode: .fullScreen, delaySeconds: 0) {
+                setNewImage(img, sourceLabel: "Captured Full Screen", fromSnap: true)
+                onPresentStudioWindowRequested?()
+            }
+        }
+    }
+
+    func pinCurrentImage() {
+        if isInlineTextEditing { commitInlineTextEdit() }
+        guard let pngData = CanvasRenderer.renderPNGData(
+            sourceImage: sourceImage,
+            analysis: analysis,
+            settings: settings,
+            annotations: annotations
+        ),
+        let fullImage = NSImage(data: pngData) else {
+            showToast("Pin render failed")
+            return
+        }
+        PinnedOverlayManager.shared.pinImage(fullImage)
+        showToast("Pinned Floating Window (Double-click to close)")
     }
 
     func snapWithTimer(seconds: Int = 3) {
@@ -2593,6 +2746,9 @@ final class EditorViewModel: ObservableObject {
         CaptureService.copyToClipboard(pngData: pngData, image: fullImage)
         lastObservedPasteboardChangeCount = NSPasteboard.general.changeCount
         showToast("✓ Copied Crisp PNG to Clipboard")
+        if settings.hideWindowAfterCopy {
+            onHideStudioWindowRequested?()
+        }
     }
 
     func chooseQuickSaveFolder() {

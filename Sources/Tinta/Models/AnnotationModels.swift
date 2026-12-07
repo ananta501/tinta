@@ -6,6 +6,7 @@ enum EditorTool: String, CaseIterable, Identifiable {
     case crop = "Crop"
     case arrow = "Arrow"
     case rectangle = "Shape"
+    case freehand = "Draw"
     case spotlight = "Focus"
     case counter = "Step"
     case text = "Text"
@@ -19,6 +20,7 @@ enum EditorTool: String, CaseIterable, Identifiable {
         case .crop: return "crop"
         case .arrow: return "arrow.up.right"
         case .rectangle: return "rectangle"
+        case .freehand: return "pencil.tip"
         case .spotlight: return "light.max"
         case .counter: return "1.circle.fill"
         case .text: return "textformat"
@@ -32,10 +34,11 @@ enum EditorTool: String, CaseIterable, Identifiable {
         case .crop: return "2"
         case .arrow: return "3"
         case .rectangle: return "4"
-        case .spotlight: return "5"
-        case .counter: return "6"
-        case .text: return "7"
-        case .redact: return "8"
+        case .freehand: return "5"
+        case .spotlight: return "6"
+        case .counter: return "7"
+        case .text: return "8"
+        case .redact: return "9"
         }
     }
 }
@@ -88,9 +91,17 @@ enum ShapeFillStyle: String, CaseIterable, Identifiable, Equatable, Sendable {
     var id: String { rawValue }
 }
 
+enum DrawBrushStyle: String, CaseIterable, Identifiable, Equatable, Sendable {
+    case pen = "Pen"
+    case highlighter = "Highlighter"
+
+    var id: String { rawValue }
+}
+
 enum AnnotationKind: Equatable {
     case arrow
     case shape(kind: ShapeKind, fillStyle: ShapeFillStyle)
+    case freehand(points: [CGPoint], style: DrawBrushStyle)
     case spotlight
     case counter(number: Int)
     case text(content: String, bgStyle: TextBackgroundStyle)
@@ -149,6 +160,17 @@ struct AnnotationItem: Identifiable, Equatable {
     }
 
     var normalizedBoundingBox: CGRect {
+        if case .freehand(let pts, _) = kind, !pts.isEmpty {
+            var minX = pts[0].x, maxX = pts[0].x
+            var minY = pts[0].y, maxY = pts[0].y
+            for p in pts {
+                if p.x < minX { minX = p.x }
+                if p.x > maxX { maxX = p.x }
+                if p.y < minY { minY = p.y }
+                if p.y > maxY { maxY = p.y }
+            }
+            return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+        }
         let minX = min(start.x, end.x)
         let minY = min(start.y, end.y)
         let w = abs(end.x - start.x)

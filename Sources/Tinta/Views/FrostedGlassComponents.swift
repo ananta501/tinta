@@ -456,6 +456,8 @@ struct HotKeyRecorderPill: View {
 struct StudioSettingsSheet: View {
     @ObservedObject var viewModel: EditorViewModel
     @ObservedObject private var hotKeyManager = GlobalHotKeyManager.shared
+    @ObservedObject private var launchAtLogin = LaunchAtLoginManager.shared
+    @ObservedObject private var updateChecker = UpdateCheckerService.shared
 
     var body: some View {
         let theme = StudioTheme(isDark: viewModel.effectiveIsDark)
@@ -534,7 +536,9 @@ struct StudioSettingsSheet: View {
                             .font(.system(size: 10.5, weight: .semibold))
                             .foregroundColor(theme.sectionHeaderText)
                         Spacer()
-                        if hotKeyManager.snapAreaSpec != .defaultSnapArea || hotKeyManager.snapWindowSpec != .defaultSnapWindow {
+                        if hotKeyManager.snapAreaSpec != .defaultSnapArea
+                            || hotKeyManager.snapWindowSpec != .defaultSnapWindow
+                            || hotKeyManager.snapFullScreenSpec != .defaultSnapFullScreen {
                             Button("Reset Shortcuts") {
                                 hotKeyManager.resetToDefaults()
                             }
@@ -566,9 +570,9 @@ struct StudioSettingsSheet: View {
                         }
 
                         if hotKeyManager.isEnabled {
-                            HStack(spacing: 10) {
-                                HStack(spacing: 6) {
-                                    Text("Snap Area")
+                            HStack(spacing: 8) {
+                                HStack(spacing: 5) {
+                                    Text("Area")
                                         .font(.system(size: 11, weight: .medium))
                                         .foregroundColor(theme.secondaryText)
                                     HotKeyRecorderPill(label: hotKeyManager.snapAreaSpec.displayLabel, theme: theme) { spec in
@@ -576,12 +580,21 @@ struct StudioSettingsSheet: View {
                                     }
                                 }
                                 Spacer()
-                                HStack(spacing: 6) {
-                                    Text("Snap Window")
+                                HStack(spacing: 5) {
+                                    Text("Window")
                                         .font(.system(size: 11, weight: .medium))
                                         .foregroundColor(theme.secondaryText)
                                     HotKeyRecorderPill(label: hotKeyManager.snapWindowSpec.displayLabel, theme: theme) { spec in
                                         hotKeyManager.setSnapWindowSpec(spec)
+                                    }
+                                }
+                                Spacer()
+                                HStack(spacing: 5) {
+                                    Text("Screen")
+                                        .font(.system(size: 11, weight: .medium))
+                                        .foregroundColor(theme.secondaryText)
+                                    HotKeyRecorderPill(label: hotKeyManager.snapFullScreenSpec.displayLabel, theme: theme) { spec in
+                                        hotKeyManager.setSnapFullScreenSpec(spec)
                                     }
                                 }
                             }
@@ -612,6 +625,45 @@ struct StudioSettingsSheet: View {
                                 viewModel.chooseQuickSaveFolder()
                             }
                             .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+
+                        Divider().opacity(0.28)
+
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Hide Window After Copy (⌘C)")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundColor(theme.primaryText)
+                                Text("Returns straight to your previous app after copying so you can paste immediately")
+                                    .font(.system(size: 10.5))
+                                    .foregroundColor(theme.secondaryText)
+                            }
+                            Spacer()
+                            Toggle("", isOn: $viewModel.settings.hideWindowAfterCopy)
+                                .labelsHidden()
+                                .toggleStyle(.switch)
+                                .controlSize(.small)
+                        }
+
+                        Divider().opacity(0.28)
+
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Launch Tinta at Login")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundColor(theme.primaryText)
+                                Text("Keeps global capture shortcuts ready automatically after restarting your Mac")
+                                    .font(.system(size: 10.5))
+                                    .foregroundColor(theme.secondaryText)
+                            }
+                            Spacer()
+                            Toggle("", isOn: Binding(
+                                get: { launchAtLogin.isEnabled },
+                                set: { launchAtLogin.setEnabled($0) }
+                            ))
+                            .labelsHidden()
+                            .toggleStyle(.switch)
                             .controlSize(.small)
                         }
 
@@ -692,13 +744,49 @@ struct StudioSettingsSheet: View {
                     .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(theme.flatCardFill))
                     .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(theme.flatCardBorder, lineWidth: 1))
                 }
+
+                // 4. Privacy-First Updates (Opt-In GitHub Releases Check)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("UPDATES")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundColor(theme.sectionHeaderText)
+
+                    VStack(spacing: 10) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Check GitHub Releases on Launch (Opt-In)")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundColor(theme.primaryText)
+                                Text(updateChecker.lastStatusMessage ?? "Zero telemetry · off by default unless enabled")
+                                    .font(.system(size: 10.5))
+                                    .foregroundColor(theme.secondaryText)
+                            }
+                            Spacer(minLength: 8)
+                            Toggle("", isOn: $updateChecker.autoCheckEnabled)
+                                .labelsHidden()
+                                .toggleStyle(.switch)
+                                .controlSize(.small)
+
+                            Button(updateChecker.isChecking ? "Checking…" : "Check Now") {
+                                updateChecker.checkForUpdates(userInitiated: true)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .disabled(updateChecker.isChecking)
+                        }
+                    }
+                    .padding(12)
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(theme.flatCardFill))
+                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(theme.flatCardBorder, lineWidth: 1))
+                }
             }
             .padding(20)
         }
-        .frame(width: 496)
+        .frame(width: 520)
         .preferredColorScheme(viewModel.effectiveColorScheme)
         .onAppear {
             viewModel.refreshSystemAppearance()
+            launchAtLogin.refreshStatus()
         }
     }
 

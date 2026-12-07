@@ -156,6 +156,16 @@ struct AppleMusicLeftRail: View {
             }
 
             AppleMusicRailRow(
+                title: "\(prefix)Snap Screen",
+                icon: "display",
+                iconColor: theme.brandAccent.opacity(0.75),
+                shortcut: hotKeyManager.snapFullScreenSpec.displayLabel,
+                theme: theme
+            ) {
+                viewModel.snapFullScreen()
+            }
+
+            AppleMusicRailRow(
                 title: "\(prefix)3s Timer",
                 icon: "timer",
                 iconColor: theme.systemBlueAccent,

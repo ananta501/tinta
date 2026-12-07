@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 enum CaptureMode: Sendable {
     case regionOrSpaceWindow
     case windowOnly
+    case fullScreen
 }
 
 private final class ContinuationOnceBox: @unchecked Sendable {
@@ -90,6 +91,8 @@ enum CaptureService {
             args = ["-i", "-x", tempURL.path]
         case .windowOnly:
             args = ["-i", "-w", "-x", tempURL.path]
+        case .fullScreen:
+            args = ["-x", tempURL.path]
         }
 
         let succeeded = await runExternalProcessAsync(
