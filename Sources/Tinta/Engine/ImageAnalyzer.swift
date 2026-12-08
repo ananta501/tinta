@@ -68,8 +68,9 @@ enum ImageAnalyzer {
             )
         }
 
-        // Downsample large screenshots to <= 512px before pixel scanning (~60x faster, <1 MB buffer vs ~59 MB on 5K).
-        let maxSampleDim = 512
+        // Downsample oversized 4K/5K screenshots to <= 1280px before pixel scanning (<4 MB vs ~59 MB on 5K)
+        // while keeping 1-2px UI card borders crisp so Auto-Balance never clips past subtle card frames.
+        let maxSampleDim = 1280
         let longest = max(fullWidth, fullHeight)
         let sampleScale: CGFloat = (longest > maxSampleDim) ? (CGFloat(maxSampleDim) / CGFloat(longest)) : 1.0
         let width = max(8, Int((CGFloat(fullWidth) * sampleScale).rounded()))
@@ -96,7 +97,7 @@ enum ImageAnalyzer {
             )
         }
 
-        ctx.interpolationQuality = .low
+        ctx.interpolationQuality = .high
         ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
 
         // Note: In a standard unflipped CGBitmapContext, row 0 in memory corresponds to the TOP row of cgImage.
@@ -191,7 +192,8 @@ enum ImageAnalyzer {
 
         // Scan inward from all 4 edges using unsafe buffer access so the entire interior is skipped.
         let borderSkip = min(2, min(width, height) / 16)
-        let diffThresholdSq = 22 * 22 * 3
+        // Use slightly tighter color sensitivity when downsampled so subtle 1-2px card borders are never washed out.
+        let diffThresholdSq = (sampleScale < 0.99) ? (15 * 15 * 3) : (20 * 20 * 3)
 
         var minX = width
         var maxX = -1

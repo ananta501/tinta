@@ -6,13 +6,13 @@
   </picture>
 </p>
 
-<h1 align="center">Tinta 1.0.3</h1>
+<h1 align="center">Tinta 1.0.4</h1>
 
 <p align="center"><strong>Screenshots, inked your way.</strong></p>
 
 <p align="center">
   <a href="#license"><img src="https://img.shields.io/badge/License-GPL--3.0--or--later-2ea44f" alt="License: GPL-3.0-or-later" /></a>
-  <a href="https://github.com/ananta501/tinta/releases/latest"><img src="https://img.shields.io/badge/Download-v1.0.3%20Universal%20macOS-2B3BFF" alt="Download Tinta v1.0.3" /></a>
+  <a href="https://github.com/ananta501/tinta/releases/latest"><img src="https://img.shields.io/badge/Download-v1.0.4%20Universal%20macOS-2B3BFF" alt="Download Tinta v1.0.4" /></a>
   <a href="#what-tinta-can-do"><img src="https://img.shields.io/badge/Price-100%25%20Free%20%C2%B7%20Zero%20Watermark-0B1240" alt="100% Free Forever" /></a>
   <a href="https://tako.id/ananta501"><img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-tako.id%2Fananta501-FF813F?logo=buy-me-a-coffee&logoColor=white" alt="Buy Me a Coffee" /></a>
 </p>
@@ -53,12 +53,10 @@ Tinta means **"ink"** in Indonesian. It's the ink you put on your screenshots.
 
 ---
 
-## What's new in 1.0.3
+## What's new in 1.0.4
 
-- **1-Click SHA-256-Verified Self-Updater (`Update & Relaunch`):**
-  - When a newer GitHub Release is available, click **Update & Relaunch** in the update banner or `tinta Settings → UPDATES` to download the release `.zip`, strictly verify its `SHA-256` checksum against `SHA256SUMS.txt`, atomically swap `Tinta.app` (with automatic rollback on failure), clear quarantine, and relaunch automatically.
-  - **Privacy-First & Zero Dependencies:** Still 100% user-initiated (zero silent background installs, zero telemetry, zero third-party frameworks) and enforces HTTPS on `github.com` / `githubusercontent.com` only.
-  - **Modular & 1-Line Reversible:** Backed by a swappable `AppUpdateInstallerStrategy` registry (`GitHubZipSelfUpdateInstaller` ↔ `ManualBrowserUpdateInstaller`) with a clean **Manual .dmg / Release Page** fallback when running from non-writable locations.
+- **Auto-Balance Subtle Border Preservation:** Raised `ImageAnalyzer` analysis resolution from `512px` to `1280px` with high-quality scaling and tighter border sensitivity so subtle `1–2px` UI card borders (and the welcome sample card) keep their full symmetrical breathing room without over-cropping.
+- **1-Click SHA-256-Verified Updater (from `1.0.3`):** Update directly from `tinta Settings → UPDATES` or the top update banner via **Update & Relaunch**.
 
 ---
 
@@ -137,13 +135,13 @@ Tinta means **"ink"** in Indonesian. It's the ink you put on your screenshots.
 
 - **macOS:** macOS 13.0 Ventura or newer (`13 Ventura`, `14 Sonoma`, `15 Sequoia`, `26 Tahoe+`)
 - **Architecture:** **Universal Binary** — native **Apple Silicon** (`M1–M5`, `arm64`) **and Intel** (`x86_64`)
-- **Download:** [Download Tinta 1.0.3 (Universal `.dmg` & `.zip`)](https://github.com/ananta501/tinta/releases/latest)
+- **Download:** [Download Tinta 1.0.4 (Universal `.dmg` & `.zip`)](https://github.com/ananta501/tinta/releases/latest)
 
 ### First-Launch Gatekeeper & Safe Installation
 
 Because Tinta is **100% free open-source software** signed ad-hoc (without a paid Apple Developer ID subscription), macOS adds a quarantine flag to downloaded `.dmg` / `.zip` releases on first launch:
 
-- **Option A (Recommended — `.dmg`):** Open `Tinta-1.0.3-Universal-macOS.dmg` and drag **Tinta.app** into **Applications**, then open it once and click **Open Anyway** in **System Settings → Privacy & Security**.
+- **Option A (Recommended — `.dmg`):** Open `Tinta-1.0.4-Universal-macOS.dmg` and drag **Tinta.app** into **Applications**, then open it once and click **Open Anyway** in **System Settings → Privacy & Security**.
 - **Option B (Terminal — instant, zero prompts):**
 
 ```bash

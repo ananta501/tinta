@@ -845,6 +845,11 @@ func runMainActorComprehensiveGates() {
     assert(GitHubZipSelfUpdateInstaller.parseExpectedSHA256(from: manifest, filename: "Tinta-1.0.5-Universal-macOS.zip") == expectedHex, "Gate 30p: SHA256SUMS.txt parser & hash match")
     assert(GitHubZipSelfUpdateInstaller.parseExpectedSHA256(from: manifest, filename: "missing.zip") == nil, "Gate 30q: missing asset returns nil")
 
+    // Verify Auto-Balance preserves the subtle 2px card border on the welcome sample (no clipped avatar/text)
+    let welcomeAnalysis = ImageAnalyzer.analyze(ImageAnalyzer.makeWelcomeSampleImage())
+    assert(welcomeAnalysis.isUniformEdgeBackground, "Gate 30r: welcome sample detects uniform edge backdrop")
+    assert(welcomeAnalysis.contentCropRect.minX <= 65 && welcomeAnalysis.contentCropRect.minY <= 60 && welcomeAnalysis.contentCropRect.width >= 1190 && welcomeAnalysis.contentCropRect.height >= 680, "Gate 30s: Auto-Balance stops at outer card border instead of clipping inner text (got \(welcomeAnalysis.contentCropRect))")
+
     vm.clearAllAnnotations()
     vm.activeTool = .select
     vm.settings.themeMode = .system
