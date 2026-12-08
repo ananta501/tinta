@@ -1,6 +1,6 @@
 import Foundation
 
 enum TintaVersion {
-    static let current = "1.0.2"
-    static let buildNumber = "10002"
+    static let current = "1.0.3"
+    static let buildNumber = "10003"
 }

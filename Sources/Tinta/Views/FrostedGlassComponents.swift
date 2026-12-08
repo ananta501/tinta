@@ -771,9 +771,14 @@ struct StudioSettingsSheet: View {
                                 Text("Check GitHub Releases on Launch (Opt-In)")
                                     .font(.system(size: 12, weight: .medium))
                                     .foregroundColor(theme.primaryText)
-                                Text(updateChecker.lastStatusMessage ?? "Zero telemetry · off by default unless enabled")
+                                Text(
+                                    updateChecker.installStatusMessage
+                                        ?? updateChecker.installErrorMessage
+                                        ?? updateChecker.lastStatusMessage
+                                        ?? "Zero telemetry · off by default unless enabled"
+                                )
                                     .font(.system(size: 10.5))
-                                    .foregroundColor(theme.secondaryText)
+                                    .foregroundColor(updateChecker.installErrorMessage != nil ? Color.orange : theme.secondaryText)
                             }
                             Spacer(minLength: 8)
                             Toggle("", isOn: $updateChecker.autoCheckEnabled)
@@ -786,7 +791,40 @@ struct StudioSettingsSheet: View {
                             }
                             .buttonStyle(.bordered)
                             .controlSize(.small)
-                            .disabled(updateChecker.isChecking)
+                            .disabled(updateChecker.isChecking || updateChecker.isInstalling)
+                        }
+
+                        if let update = updateChecker.availableUpdate {
+                            Divider()
+                            HStack(spacing: 8) {
+                                if updateChecker.isInstalling {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                        .scaleEffect(0.8)
+                                } else {
+                                    Image(systemName: "sparkles")
+                                        .font(.system(size: 11.5))
+                                        .foregroundColor(theme.brandAccent)
+                                }
+                                Text("Tinta v\(update.version) ready · SHA-256 verified")
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundColor(theme.primaryText)
+                                Spacer()
+                                Button("Release Page") {
+                                    updateChecker.openDownloadPage()
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                                .disabled(updateChecker.isInstalling)
+
+                                Button(updateChecker.isInstalling ? "Updating…" : updateChecker.installActionTitle) {
+                                    updateChecker.installAvailableUpdate()
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(theme.brandSolidFill)
+                                .controlSize(.small)
+                                .disabled(updateChecker.isInstalling)
+                            }
                         }
                     }
                     .padding(12)

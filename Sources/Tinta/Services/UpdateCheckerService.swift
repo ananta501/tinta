@@ -4,6 +4,23 @@ import Foundation
 struct AvailableUpdateInfo: Equatable, Sendable {
     let version: String
     let releaseURL: URL
+    let dmgDownloadURL: URL?
+    let zipDownloadURL: URL?
+    let checksumsURL: URL?
+
+    init(
+        version: String,
+        releaseURL: URL,
+        dmgDownloadURL: URL? = nil,
+        zipDownloadURL: URL? = nil,
+        checksumsURL: URL? = nil
+    ) {
+        self.version = version
+        self.releaseURL = releaseURL
+        self.dmgDownloadURL = dmgDownloadURL
+        self.zipDownloadURL = zipDownloadURL
+        self.checksumsURL = checksumsURL
+    }
 }
 
 /// Privacy-first GitHub Releases update checker.
@@ -18,12 +35,19 @@ final class UpdateCheckerService: ObservableObject {
     private let autoCheckStorageKey = "tinta.autoCheckUpdates.v1"
 
     @Published private(set) var isChecking: Bool = false
+    @Published private(set) var isInstalling: Bool = false
     @Published var availableUpdate: AvailableUpdateInfo? = nil
     @Published private(set) var lastStatusMessage: String? = nil
+    @Published private(set) var installStatusMessage: String? = nil
+    @Published private(set) var installErrorMessage: String? = nil
     @Published var autoCheckEnabled: Bool {
         didSet {
             UserDefaults.standard.set(autoCheckEnabled, forKey: autoCheckStorageKey)
         }
+    }
+
+    var installActionTitle: String {
+        AppUpdateInstallerRegistry.active.actionButtonTitle
     }
 
     private init() {
@@ -83,26 +107,90 @@ final class UpdateCheckerService: ObservableObject {
     }
 
     func openDownloadPage() {
-        let url = availableUpdate?.releaseURL ?? Self.latestReleaseWebURL
+        let url = availableUpdate?.dmgDownloadURL ?? availableUpdate?.releaseURL ?? Self.latestReleaseWebURL
         NSWorkspace.shared.open(url)
     }
 
+    func installAvailableUpdate() {
+        guard !isInstalling, let update = availableUpdate else { return }
+        isInstalling = true
+        installErrorMessage = nil
+        installStatusMessage = "Preparing v\(update.version)…"
+
+        let installer = AppUpdateInstallerRegistry.active
+        Task {
+            do {
+                let outcome = try await installer.install(update: update) { status in
+                    Task { @MainActor in
+                        UpdateCheckerService.shared.installStatusMessage = status
+                    }
+                }
+                switch outcome {
+                case .stagedForRelaunch:
+                    self.installStatusMessage = "Relaunching into Tinta v\(update.version)…"
+                    try? await Task.sleep(nanoseconds: 180_000_000)
+                    NSApp.terminate(nil)
+                case .openedExternally:
+                    self.isInstalling = false
+                    self.lastStatusMessage = "Opened download for v\(update.version)"
+                    self.installStatusMessage = nil
+                }
+            } catch {
+                self.isInstalling = false
+                self.installStatusMessage = nil
+                self.installErrorMessage = error.localizedDescription
+            }
+        }
+    }
+
     func dismissBanner() {
+        guard !isInstalling else { return }
         availableUpdate = nil
+        installErrorMessage = nil
+        installStatusMessage = nil
     }
 
     // MARK: - Pure Semantic Version & JSON Helpers (Unit-Tested)
 
     nonisolated static func parseLatestReleaseJSON(_ data: Data) -> AvailableUpdateInfo? {
+        struct GHAsset: Decodable {
+            let name: String
+            let browser_download_url: String
+        }
         struct GHRelease: Decodable {
             let tag_name: String
             let html_url: String?
+            let assets: [GHAsset]?
         }
         guard let decoded = try? JSONDecoder().decode(GHRelease.self, from: data) else { return nil }
         let cleaned = normalizedVersionString(decoded.tag_name)
         guard !cleaned.isEmpty else { return nil }
         let url = decoded.html_url.flatMap(URL.init(string:)) ?? latestReleaseWebURL
-        return AvailableUpdateInfo(version: cleaned, releaseURL: url)
+
+        var dmgURL: URL? = nil
+        var zipURL: URL? = nil
+        var checksumsURL: URL? = nil
+        if let assets = decoded.assets {
+            for asset in assets {
+                guard let dlURL = URL(string: asset.browser_download_url) else { continue }
+                let lower = asset.name.lowercased()
+                if dmgURL == nil && lower.hasSuffix(".dmg") {
+                    dmgURL = dlURL
+                } else if zipURL == nil && lower.hasSuffix(".zip") {
+                    zipURL = dlURL
+                } else if checksumsURL == nil && lower == "sha256sums.txt" {
+                    checksumsURL = dlURL
+                }
+            }
+        }
+
+        return AvailableUpdateInfo(
+            version: cleaned,
+            releaseURL: url,
+            dmgDownloadURL: dmgURL,
+            zipDownloadURL: zipURL,
+            checksumsURL: checksumsURL
+        )
     }
 
     nonisolated static func normalizedVersionString(_ raw: String) -> String {

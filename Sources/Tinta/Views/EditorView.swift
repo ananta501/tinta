@@ -1104,34 +1104,63 @@ struct EditorView: View {
 
                 if let update = updateChecker.availableUpdate {
                     HStack(spacing: 8) {
-                        Image(systemName: "arrow.down.circle.fill")
-                            .font(.system(size: 11.5))
-                            .foregroundColor(theme.brandAccent)
-                        Text("Tinta v\(update.version) is available")
+                        if updateChecker.isInstalling {
+                            ProgressView()
+                                .controlSize(.small)
+                                .scaleEffect(0.75)
+                        } else {
+                            Image(systemName: "arrow.down.circle.fill")
+                                .font(.system(size: 11.5))
+                                .foregroundColor(theme.brandAccent)
+                        }
+
+                        Text(
+                            updateChecker.installStatusMessage
+                                ?? updateChecker.installErrorMessage
+                                ?? "Tinta v\(update.version) is available"
+                        )
                             .font(.system(size: 11, weight: .medium))
-                            .foregroundColor(theme.primaryText)
+                            .foregroundColor(updateChecker.installErrorMessage != nil ? Color.orange : theme.primaryText)
+                            .lineLimit(1)
 
-                        Button {
-                            updateChecker.openDownloadPage()
-                        } label: {
-                            Text("Download")
-                                .font(.system(size: 10.5, weight: .semibold))
-                                .foregroundColor(.white)
-                                .padding(.horizontal, 9)
-                                .padding(.vertical, 3.5)
-                                .background(Capsule().fill(theme.brandSolidFill))
-                        }
-                        .buttonStyle(.plain)
-                        .pointingHandCursor()
+                        if !updateChecker.isInstalling {
+                            Button {
+                                updateChecker.installAvailableUpdate()
+                            } label: {
+                                Text(updateChecker.installActionTitle)
+                                    .font(.system(size: 10.5, weight: .semibold))
+                                    .foregroundColor(.white)
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 3.5)
+                                    .background(Capsule().fill(theme.brandSolidFill))
+                            }
+                            .buttonStyle(.plain)
+                            .pointingHandCursor()
 
-                        Button {
-                            updateChecker.dismissBanner()
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 9.5, weight: .bold))
-                                .foregroundColor(theme.secondaryText)
+                            if updateChecker.installErrorMessage != nil {
+                                Button {
+                                    updateChecker.openDownloadPage()
+                                } label: {
+                                    Text("Manual .dmg")
+                                        .font(.system(size: 10.5, weight: .medium))
+                                        .foregroundColor(theme.primaryText)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 3.5)
+                                        .background(Capsule().fill(theme.subtleTrackFill))
+                                }
+                                .buttonStyle(.plain)
+                                .pointingHandCursor()
+                            }
+
+                            Button {
+                                updateChecker.dismissBanner()
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 9.5, weight: .bold))
+                                    .foregroundColor(theme.secondaryText)
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6.5)

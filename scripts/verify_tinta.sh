@@ -826,14 +826,29 @@ func runMainActorComprehensiveGates() {
     assert(UpdateCheckerService.isVersion("v1.0.1", newerThan: "1.0.0") == true, "Gate 30d: semver patch bump")
     assert(UpdateCheckerService.isVersion("1.1.0", newerThan: "1.0.50") == true, "Gate 30e: semver minor bump")
     assert(UpdateCheckerService.isVersion("1.0.0", newerThan: "1.0.0") == false, "Gate 30f: equal version not newer")
-    let sampleGHJSON = #"{"tag_name":"v1.0.5","html_url":"https://github.com/ananta501/tinta/releases/tag/v1.0.5"}"#.data(using: .utf8)!
+    let sampleGHJSON = #"{"tag_name":"v1.0.5","html_url":"https://github.com/ananta501/tinta/releases/tag/v1.0.5","assets":[{"name":"Tinta-1.0.5-Universal-macOS.dmg","browser_download_url":"https://github.com/ananta501/tinta/releases/download/v1.0.5/Tinta-1.0.5-Universal-macOS.dmg"},{"name":"Tinta-1.0.5-Universal-macOS.zip","browser_download_url":"https://github.com/ananta501/tinta/releases/download/v1.0.5/Tinta-1.0.5-Universal-macOS.zip"},{"name":"SHA256SUMS.txt","browser_download_url":"https://github.com/ananta501/tinta/releases/download/v1.0.5/SHA256SUMS.txt"}]}"#.data(using: .utf8)!
     let parsedRel = UpdateCheckerService.parseLatestReleaseJSON(sampleGHJSON)
     assert(parsedRel?.version == "1.0.5", "Gate 30g: GitHub latest release JSON parse")
+    assert(parsedRel?.dmgDownloadURL?.lastPathComponent == "Tinta-1.0.5-Universal-macOS.dmg", "Gate 30h: parsed .dmg asset URL")
+    assert(parsedRel?.zipDownloadURL?.lastPathComponent == "Tinta-1.0.5-Universal-macOS.zip", "Gate 30i: parsed .zip asset URL")
+    assert(parsedRel?.checksumsURL?.lastPathComponent == "SHA256SUMS.txt", "Gate 30j: parsed SHA256SUMS.txt asset URL")
+
+    // Verify 1-line-reversible AppUpdateInstaller security & SHA-256 verification helpers
+    assert(AppUpdateInstallerRegistry.active.actionButtonTitle == "Update & Relaunch", "Gate 30k: active 1-click updater strategy")
+    assert(GitHubZipSelfUpdateInstaller.isTrustedReleaseURL(URL(string: "https://github.com/ananta501/tinta/releases/download/v1.0.5/Tinta.zip")!), "Gate 30l: trust github.com HTTPS")
+    assert(GitHubZipSelfUpdateInstaller.isTrustedReleaseURL(URL(string: "https://objects.githubusercontent.com/tinta.zip")!), "Gate 30m: trust githubusercontent.com HTTPS")
+    assert(!GitHubZipSelfUpdateInstaller.isTrustedReleaseURL(URL(string: "http://github.com/tinta.zip")!), "Gate 30n: reject insecure HTTP")
+    assert(!GitHubZipSelfUpdateInstaller.isTrustedReleaseURL(URL(string: "https://evil-github.com/tinta.zip")!), "Gate 30o: reject spoofed host")
+    let samplePayload = Data("tinta-sha256-verify".utf8)
+    let expectedHex = GitHubZipSelfUpdateInstaller.sha256Hex(of: samplePayload)
+    let manifest = "\(expectedHex)  Tinta-1.0.5-Universal-macOS.zip\n0000000000000000000000000000000000000000000000000000000000000000  other.dmg\n"
+    assert(GitHubZipSelfUpdateInstaller.parseExpectedSHA256(from: manifest, filename: "Tinta-1.0.5-Universal-macOS.zip") == expectedHex, "Gate 30p: SHA256SUMS.txt parser & hash match")
+    assert(GitHubZipSelfUpdateInstaller.parseExpectedSHA256(from: manifest, filename: "missing.zip") == nil, "Gate 30q: missing asset returns nil")
 
     vm.clearAllAnnotations()
     vm.activeTool = .select
     vm.settings.themeMode = .system
-    print("✓ Gate 30 PASSED: Freehand Pen/Highlighter, Hide-After-Copy, Snap Screen ⌥⇧3 & GitHub Update Checker verified")
+    print("✓ Gate 30 PASSED: Freehand Pen/Highlighter, Hide-After-Copy, Snap Screen ⌥⇧3 & 1-Click SHA-256 Updater verified")
 }
 
 MainActor.assumeIsolated {
