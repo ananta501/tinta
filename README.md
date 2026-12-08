@@ -229,16 +229,3 @@ No Xcode installation is required — macOS Command Line Tools (`xcode-select --
 
 ---
 
-## Short copy you can reuse
-
-**App Store subtitle (30 characters max)**
-Capture, style and mark up
-
-**One-liner**
-Tinta is the Mac screenshot app for people who miss MS Paint: capture, make it pretty, then draw on it.
-
-**Short description**
-Capture an area or a window, style it in Studio with backgrounds, padding and shadows, then arrange and mark it up in Paint with arrows, shapes, steps and text. Tinta can also hide private details and copy text from your screenshots.
-
-**Social post**
-I switched to Mac and missed one thing from Windows: pasting screenshots into Paint and drawing arrows on them. So I built my own app. Meet Tinta (Indonesian for "ink"): capture, style and mark up screenshots in one window. Version 1.0.1 is out now.
