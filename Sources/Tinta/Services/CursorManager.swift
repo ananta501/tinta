@@ -24,9 +24,10 @@ enum CursorManager {
     private static let nsCursorVal: NSCursor = makeDoubleArrowCursor(angleRadians: .pi / 2.0)
 
     static func apply(_ kind: CanvasCursorKind) {
-        guard kind != currentKind else { return }
+        let target = nsCursor(for: kind)
+        guard kind != currentKind || NSCursor.current !== target else { return }
         currentKind = kind
-        nsCursor(for: kind).set()
+        target.set()
     }
 
     static func reset() {
@@ -113,9 +114,9 @@ extension View {
         self.onContinuousHover { phase in
             switch phase {
             case .active:
-                NSCursor.pointingHand.set()
+                CursorManager.apply(.pointingHand)
             case .ended:
-                NSCursor.arrow.set()
+                CursorManager.reset()
             }
         }
     }

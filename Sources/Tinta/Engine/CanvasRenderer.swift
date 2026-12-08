@@ -60,14 +60,16 @@ struct PreviewCoordinateMapper {
 private final class WallpaperBlurCache: @unchecked Sendable {
     static let shared = WallpaperBlurCache()
     private let lock = NSLock()
-    private var cachedImageID: ObjectIdentifier?
+    private weak var cachedNSImage: NSImage?
     private var cachedBlurKey: Int = -1
     private var cachedCGImage: CGImage?
 
     func blurredImage(for nsImage: NSImage, sourceCG: CGImage, blurKey: Int, builder: () -> CGImage?) -> CGImage {
-        let objID = ObjectIdentifier(nsImage)
         lock.lock()
-        if cachedImageID == objID, cachedBlurKey == blurKey, let hit = cachedCGImage {
+        if cachedNSImage == nil {
+            cachedCGImage = nil
+        }
+        if let cached = cachedNSImage, cached === nsImage, cachedBlurKey == blurKey, let hit = cachedCGImage {
             lock.unlock()
             return hit
         }
@@ -75,11 +77,181 @@ private final class WallpaperBlurCache: @unchecked Sendable {
 
         let built = builder() ?? sourceCG
         lock.lock()
-        cachedImageID = objID
+        cachedNSImage = nsImage
         cachedBlurKey = blurKey
         cachedCGImage = built
         lock.unlock()
         return built
+    }
+
+    func clear() {
+        lock.lock()
+        cachedNSImage = nil
+        cachedBlurKey = -1
+        cachedCGImage = nil
+        lock.unlock()
+    }
+}
+
+private struct BaseCardCacheKey: Equatable {
+    let outW: Int
+    let outH: Int
+    let ignoreCropForEditing: Bool
+    let forceOpaqueForJPEG: Bool
+    let hasAlphaTransparency: Bool
+    let isUniformEdgeBackground: Bool
+    let dominantEdgeRGBA: UInt32
+    let contentCropRect: CGRect
+    let manualCropRect: CGRect?
+    let backgroundMode: BackgroundMode
+    let presetID: String
+    let customAngle: Double
+    let customStartRGBA: UInt32
+    let customEndRGBA: UInt32
+    let solidRGBA: UInt32
+    let manualInsetRGBA: UInt32
+    let wallpaperBlur: Double
+    let wallpaperDim: Double
+    let hasWallpaperImage: Bool
+    let padding: Double
+    let inset: Double
+    let cornerRadius: Double
+    let shadowIntensity: Double
+    let imageScale: Double
+    let autoBalance: Bool
+    let useAutoInsetColor: Bool
+    let aspectRatio: AspectRatioOption
+    let windowChrome: WindowChromeStyle
+
+    static func packNSColor(_ nsColor: NSColor) -> UInt32 {
+        let ns = nsColor.usingColorSpace(.sRGB) ?? NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 1)
+        let r = UInt32(max(0, min(255, Int((ns.redComponent * 255).rounded()))))
+        let g = UInt32(max(0, min(255, Int((ns.greenComponent * 255).rounded()))))
+        let b = UInt32(max(0, min(255, Int((ns.blueComponent * 255).rounded()))))
+        let a = UInt32(max(0, min(255, Int((ns.alphaComponent * 255).rounded()))))
+        return (r << 24) | (g << 16) | (b << 8) | a
+    }
+
+    static func packColor(_ color: Color) -> UInt32 {
+        packNSColor(NSColor(color))
+    }
+
+    init(
+        outW: Int,
+        outH: Int,
+        analysis: ImageAnalysisResult,
+        settings: StyleSettings,
+        ignoreCropForEditing: Bool,
+        forceOpaqueForJPEG: Bool
+    ) {
+        self.outW = outW
+        self.outH = outH
+        self.ignoreCropForEditing = ignoreCropForEditing
+        self.forceOpaqueForJPEG = forceOpaqueForJPEG
+        self.hasAlphaTransparency = analysis.hasAlphaTransparency
+        self.isUniformEdgeBackground = analysis.isUniformEdgeBackground
+        self.dominantEdgeRGBA = Self.packNSColor(analysis.dominantEdgeColor)
+        self.contentCropRect = analysis.contentCropRect
+        self.manualCropRect = settings.manualCropRectNormalized
+        self.backgroundMode = settings.backgroundMode
+        self.presetID = settings.selectedPreset.id
+        self.customAngle = settings.customAngle
+        self.customStartRGBA = Self.packColor(settings.customStartColor)
+        self.customEndRGBA = Self.packColor(settings.customEndColor)
+        self.solidRGBA = Self.packColor(settings.solidColor)
+        self.manualInsetRGBA = Self.packColor(settings.manualInsetColor)
+        self.wallpaperBlur = settings.wallpaperBlur
+        self.wallpaperDim = settings.wallpaperDim
+        self.hasWallpaperImage = (settings.wallpaperImage != nil)
+        self.padding = settings.padding
+        self.inset = settings.inset
+        self.cornerRadius = settings.cornerRadius
+        self.shadowIntensity = settings.shadowIntensity
+        self.imageScale = settings.imageScale
+        self.autoBalance = settings.autoBalance
+        self.useAutoInsetColor = settings.useAutoInsetColor
+        self.aspectRatio = settings.aspectRatio
+        self.windowChrome = settings.windowChrome
+    }
+}
+
+private final class StyledBaseCardCache: @unchecked Sendable {
+    static let shared = StyledBaseCardCache()
+    private let lock = NSLock()
+    private weak var cachedSourceImage: NSImage?
+    private weak var cachedWallpaperImage: NSImage?
+    private var cachedKey: BaseCardCacheKey?
+    private var cachedCGImage: CGImage?
+
+    func lookup(sourceImage: NSImage, wallpaperImage: NSImage?, key: BaseCardCacheKey) -> CGImage? {
+        lock.lock()
+        defer { lock.unlock() }
+        if cachedSourceImage == nil {
+            cachedCGImage = nil
+            cachedKey = nil
+            cachedWallpaperImage = nil
+            return nil
+        }
+        guard let src = cachedSourceImage, src === sourceImage, cachedKey == key else { return nil }
+        if key.hasWallpaperImage {
+            guard let wp = wallpaperImage, let cachedWP = cachedWallpaperImage, cachedWP === wp else { return nil }
+        }
+        return cachedCGImage
+    }
+
+    func store(sourceImage: NSImage, wallpaperImage: NSImage?, key: BaseCardCacheKey, image: CGImage) {
+        lock.lock()
+        cachedSourceImage = sourceImage
+        cachedWallpaperImage = wallpaperImage
+        cachedKey = key
+        cachedCGImage = image
+        lock.unlock()
+    }
+}
+
+private struct RedactionPatchKey: Hashable {
+    let baseCropX: Int
+    let baseCropY: Int
+    let baseCropW: Int
+    let baseCropH: Int
+    let cropX: Int
+    let cropY: Int
+    let cropW: Int
+    let cropH: Int
+    let style: RedactStyle
+    let strokeTenths: Int
+    let cols: Int
+    let rows: Int
+}
+
+private final class RedactionPatchCache: @unchecked Sendable {
+    static let shared = RedactionPatchCache()
+    private let lock = NSLock()
+    private weak var cachedSourceImage: NSImage?
+    private var entries: [RedactionPatchKey: CGImage] = [:]
+
+    func lookup(sourceImage: NSImage, key: RedactionPatchKey) -> CGImage? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let src = cachedSourceImage, src === sourceImage else {
+            entries.removeAll()
+            cachedSourceImage = nil
+            return nil
+        }
+        return entries[key]
+    }
+
+    func store(sourceImage: NSImage, key: RedactionPatchKey, image: CGImage) {
+        lock.lock()
+        defer { lock.unlock() }
+        if cachedSourceImage !== sourceImage {
+            entries.removeAll()
+            cachedSourceImage = sourceImage
+        }
+        if entries.count >= 24 {
+            entries.removeAll()
+        }
+        entries[key] = image
     }
 }
 
@@ -230,7 +402,7 @@ enum CanvasRenderer {
 
         let userScale = max(0.25, min(2.0, CGFloat(settings.imageScale) / 100.0))
         let pxFactor = 2.0 * userScale
-        let fontPx = max(16.0, CGFloat(item.fontSize) * pxFactor)
+        let fontPx = max(12.0, CGFloat(item.fontSize) * pxFactor)
         let sz = measureTextBlock(trimmed, fontPx: fontPx)
 
         let hasPill = (bgStyle != .transparent)
@@ -423,37 +595,35 @@ enum CanvasRenderer {
         guard let fullCG = ImageAnalyzer.cgImage(from: sourceImage) else { return nil }
 
         var renderScale: CGFloat = explicitScale ?? 1.0
-        if let cap = maxDimension {
-            let baseGeom = computeGeometry(
-                analysis: analysis,
-                settings: settings,
-                ignoreCropForEditing: ignoreCropForEditing,
-                renderScale: renderScale
-            )
-            let longest = max(baseGeom.canvasSize.width, baseGeom.canvasSize.height)
-            if longest > cap {
-                renderScale *= (cap / longest)
-            }
-        }
-
-        let geom = computeGeometry(
+        var geom = computeGeometry(
             analysis: analysis,
             settings: settings,
             ignoreCropForEditing: ignoreCropForEditing,
             renderScale: renderScale
         )
+        if let cap = maxDimension {
+            let longest = max(geom.canvasSize.width, geom.canvasSize.height)
+            if longest > cap {
+                renderScale *= (cap / longest)
+                geom = computeGeometry(
+                    analysis: analysis,
+                    settings: settings,
+                    ignoreCropForEditing: ignoreCropForEditing,
+                    renderScale: renderScale
+                )
+            }
+        }
 
         let outW = max(1, Int(geom.canvasSize.width))
         let outH = max(1, Int(geom.canvasSize.height))
 
-        guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
-              let ctx = CGContext(
+        guard let ctx = CGContext(
                 data: nil,
                 width: outW,
                 height: outH,
                 bitsPerComponent: 8,
                 bytesPerRow: outW * 4,
-                space: colorSpace,
+                space: ImageAnalyzer.sharedSRGBColorSpace,
                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
               ) else {
             return nil
@@ -462,6 +632,44 @@ enum CanvasRenderer {
         ctx.interpolationQuality = .high
         ctx.setShouldAntialias(true)
         let canvasRect = CGRect(x: 0, y: 0, width: CGFloat(outW), height: CGFloat(outH))
+        let userScale = max(0.25, min(2.0, CGFloat(settings.imageScale) / 100.0))
+
+        // Fast path: if no card-clipped annotations (redactions/spotlights) exist, reuse cached base card (Background + Shadow + Card + Chrome)
+        // so dragging arrows/shapes/text or drawing freehand strokes skips shadow & background passes completely.
+        let hasCardClippedAnnotations = !ignoreCropForEditing && annotations.contains { item in
+            switch item.kind {
+            case .redact, .spotlight: return true
+            default: return false
+            }
+        }
+        let baseCacheKey = BaseCardCacheKey(
+            outW: outW,
+            outH: outH,
+            analysis: analysis,
+            settings: settings,
+            ignoreCropForEditing: ignoreCropForEditing,
+            forceOpaqueForJPEG: forceOpaqueForJPEG
+        )
+        if !hasCardClippedAnnotations,
+           let cachedBase = StyledBaseCardCache.shared.lookup(
+               sourceImage: sourceImage,
+               wallpaperImage: settings.wallpaperImage,
+               key: baseCacheKey
+           ) {
+            ctx.clear(canvasRect)
+            ctx.draw(cachedBase, in: canvasRect)
+            if !annotations.isEmpty && !ignoreCropForEditing {
+                drawVectorAnnotations(
+                    annotations,
+                    in: ctx,
+                    geom: geom,
+                    originalPixelSize: analysis.originalPixelSize,
+                    userScale: userScale,
+                    renderScale: renderScale
+                )
+            }
+            return ctx.makeImage()
+        }
 
         // Start completely transparent (`alpha = 0`)
         ctx.clear(canvasRect)
@@ -471,7 +679,7 @@ enum CanvasRenderer {
             in: ctx,
             rect: canvasRect,
             settings: settings,
-            colorSpace: colorSpace,
+            colorSpace: ImageAnalyzer.sharedSRGBColorSpace,
             renderScale: renderScale,
             forceOpaqueForJPEG: forceOpaqueForJPEG
         )
@@ -502,6 +710,7 @@ enum CanvasRenderer {
         let preserveInternalAlpha = analysis.hasAlphaTransparency && settings.inset <= 0.5 && settings.windowChrome == .none
 
         // 3. Multi-pass Drop Shadow (renders clean RGBA alpha shadow even on transparent canvas!)
+        let drewImageWithAlphaShadow = preserveInternalAlpha && geom.shadowAlpha > 0.005
         if geom.shadowAlpha > 0.005 {
             if preserveInternalAlpha {
                 ctx.saveGState()
@@ -510,7 +719,11 @@ enum CanvasRenderer {
                     blur: geom.shadowBlur,
                     color: NSColor(calibratedWhite: 0.0, alpha: geom.shadowAlpha).cgColor
                 )
+                ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+                ctx.addPath(cardPath)
+                ctx.clip()
                 ctx.draw(croppedCG, in: geom.imageDrawRect)
+                ctx.endTransparencyLayer()
                 ctx.restoreGState()
             } else {
                 ctx.saveGState()
@@ -547,13 +760,14 @@ enum CanvasRenderer {
             ctx.fill(geom.cardRect)
         }
 
-        ctx.draw(croppedCG, in: geom.imageDrawRect)
+        if !drewImageWithAlphaShadow {
+            ctx.draw(croppedCG, in: geom.imageDrawRect)
+        }
 
-        let userScale = max(0.25, min(2.0, CGFloat(settings.imageScale) / 100.0))
-
-        if !annotations.isEmpty && !ignoreCropForEditing {
+        if hasCardClippedAnnotations {
             drawRedactions(
                 annotations,
+                sourceImage: sourceImage,
                 in: ctx,
                 croppedCG: croppedCG,
                 geom: geom,
@@ -594,6 +808,16 @@ enum CanvasRenderer {
             ctx.setStrokeColor(rimColor)
             ctx.strokePath()
             ctx.restoreGState()
+        }
+
+        // Snapshot pre-annotation base card for instant reuse on subsequent vector annotation edits.
+        if !hasCardClippedAnnotations, let baseSnapshot = ctx.makeImage() {
+            StyledBaseCardCache.shared.store(
+                sourceImage: sourceImage,
+                wallpaperImage: settings.wallpaperImage,
+                key: baseCacheKey,
+                image: baseSnapshot
+            )
         }
 
         // 6. Vector Callouts (Arrows, Shapes, Step Counters, Multi-line Text) above card
@@ -668,17 +892,18 @@ enum CanvasRenderer {
         }
         guard !validPaths.isEmpty else { return }
 
-        // Dim everything inside `cardRect` OUTSIDE the spotlight cutouts using even-odd winding rule
+        // Dim everything inside `cardRect` OUTSIDE the union of spotlight cutouts
+        // (uses a transparency layer with `.clear` punch-out so overlapping spotlights never cancel each other out).
         ctx.saveGState()
-        let maskPath = CGMutablePath()
-        maskPath.addRect(geom.cardRect)
-        for sp in validPaths {
-            maskPath.addPath(sp)
-        }
-        ctx.addPath(maskPath)
-        ctx.clip(using: .evenOdd)
+        ctx.beginTransparencyLayer(in: geom.cardRect, auxiliaryInfo: nil)
         ctx.setFillColor(NSColor(calibratedWhite: 0.0, alpha: 0.52).cgColor)
         ctx.fill(geom.cardRect)
+        ctx.setBlendMode(.clear)
+        for sp in validPaths {
+            ctx.addPath(sp)
+            ctx.fillPath()
+        }
+        ctx.endTransparencyLayer()
         ctx.restoreGState()
 
         // Crisp subtle highlight ring around each spotlight window
@@ -696,6 +921,7 @@ enum CanvasRenderer {
 
     private static func drawRedactions(
         _ annotations: [AnnotationItem],
+        sourceImage: NSImage,
         in ctx: CGContext,
         croppedCG: CGImage,
         geom: LayoutGeometry,
@@ -712,49 +938,79 @@ enum CanvasRenderer {
             let corner = min(min(rRect.width, rRect.height) * 0.22, 7.0 * pxFactor)
             let path = CGPath(roundedRect: rRect, cornerWidth: corner, cornerHeight: corner, transform: nil)
 
-            let normMinX = max(0.0, min(1.0, (rRect.minX - geom.imageDrawRect.minX) / max(1.0, geom.imageDrawRect.width)))
-            let normMaxX = max(0.0, min(1.0, (rRect.maxX - geom.imageDrawRect.minX) / max(1.0, geom.imageDrawRect.width)))
-            let normMinYTop = max(0.0, min(1.0, (geom.imageDrawRect.maxY - rRect.maxY) / max(1.0, geom.imageDrawRect.height)))
-            let normMaxYTop = max(0.0, min(1.0, (geom.imageDrawRect.maxY - rRect.minY) / max(1.0, geom.imageDrawRect.height)))
-
-            let subCropRect = CGRect(
-                x: floor(normMinX * CGFloat(croppedCG.width)),
-                y: floor(normMinYTop * CGFloat(croppedCG.height)),
-                width: max(4.0, ceil((normMaxX - normMinX) * CGFloat(croppedCG.width))),
-                height: max(4.0, ceil((normMaxYTop - normMinYTop) * CGFloat(croppedCG.height)))
-            ).intersection(CGRect(x: 0, y: 0, width: croppedCG.width, height: croppedCG.height))
+            let visibleRect = rRect.intersection(geom.imageDrawRect)
+            let hasVisibleImageSlice = !visibleRect.isNull && visibleRect.width >= 2.0 && visibleRect.height >= 2.0
+            let subCropRect: CGRect
+            if hasVisibleImageSlice {
+                let normMinX = max(0.0, min(1.0, (visibleRect.minX - geom.imageDrawRect.minX) / max(1.0, geom.imageDrawRect.width)))
+                let normMaxX = max(0.0, min(1.0, (visibleRect.maxX - geom.imageDrawRect.minX) / max(1.0, geom.imageDrawRect.width)))
+                let normMinYTop = max(0.0, min(1.0, (geom.imageDrawRect.maxY - visibleRect.maxY) / max(1.0, geom.imageDrawRect.height)))
+                let normMaxYTop = max(0.0, min(1.0, (geom.imageDrawRect.maxY - visibleRect.minY) / max(1.0, geom.imageDrawRect.height)))
+                subCropRect = CGRect(
+                    x: floor(normMinX * CGFloat(croppedCG.width)),
+                    y: floor(normMinYTop * CGFloat(croppedCG.height)),
+                    width: max(2.0, ceil((normMaxX - normMinX) * CGFloat(croppedCG.width))),
+                    height: max(2.0, ceil((normMaxYTop - normMinYTop) * CGFloat(croppedCG.height)))
+                ).intersection(CGRect(x: 0, y: 0, width: croppedCG.width, height: croppedCG.height))
+            } else {
+                subCropRect = .null
+            }
 
             switch style {
             case .pixelate:
                 let tileLogicalPt = max(6.0, 3.5 + CGFloat(item.strokeWidth) * 1.8)
                 let tileSourcePx = max(6.0, tileLogicalPt * 2.0)
-                let cols = max(2, Int(ceil(subCropRect.width / tileSourcePx)))
-                let rows = max(1, Int(ceil(subCropRect.height / tileSourcePx)))
+                let cols = max(2, Int(ceil(max(1.0, subCropRect.width) / tileSourcePx)))
+                let rows = max(1, Int(ceil(max(1.0, subCropRect.height) / tileSourcePx)))
 
                 ctx.saveGState()
                 ctx.addPath(path)
                 ctx.clip()
 
-                if !subCropRect.isNull,
+                if hasVisibleImageSlice,
+                   !subCropRect.isNull,
                    subCropRect.width >= 2,
-                   subCropRect.height >= 2,
-                   let patchCG = croppedCG.cropping(to: subCropRect),
-                   let mosaicCG = makeScrambledMosaicCGImage(patchCG, cols: cols, rows: rows) {
-                    ctx.interpolationQuality = .none
-                    ctx.draw(mosaicCG, in: rRect)
-                    ctx.interpolationQuality = .high
-                } else {
-                    ctx.setFillColor(item.nsColor.cgColor)
-                    ctx.fill(rRect)
+                   subCropRect.height >= 2 {
+                    let patchKey = RedactionPatchKey(
+                        baseCropX: Int(geom.cropRect.origin.x.rounded()),
+                        baseCropY: Int(geom.cropRect.origin.y.rounded()),
+                        baseCropW: Int(geom.cropRect.width.rounded()),
+                        baseCropH: Int(geom.cropRect.height.rounded()),
+                        cropX: Int(subCropRect.origin.x),
+                        cropY: Int(subCropRect.origin.y),
+                        cropW: Int(subCropRect.width),
+                        cropH: Int(subCropRect.height),
+                        style: .pixelate,
+                        strokeTenths: Int((item.strokeWidth * 10.0).rounded()),
+                        cols: cols,
+                        rows: rows
+                    )
+                    let mosaicCG: CGImage?
+                    if let hit = RedactionPatchCache.shared.lookup(sourceImage: sourceImage, key: patchKey) {
+                        mosaicCG = hit
+                    } else if let patchCG = croppedCG.cropping(to: subCropRect),
+                              let built = makeScrambledMosaicCGImage(patchCG, cols: cols, rows: rows) {
+                        RedactionPatchCache.shared.store(sourceImage: sourceImage, key: patchKey, image: built)
+                        mosaicCG = built
+                    } else {
+                        mosaicCG = nil
+                    }
+                    if let mosaicCG {
+                        ctx.interpolationQuality = .none
+                        ctx.draw(mosaicCG, in: visibleRect)
+                        ctx.interpolationQuality = .high
+                    }
                 }
                 ctx.restoreGState()
 
-                ctx.saveGState()
-                ctx.addPath(path)
-                ctx.setLineWidth(max(1.0, 1.0 * renderScale))
-                ctx.setStrokeColor(NSColor(calibratedWhite: 0.5, alpha: 0.28).cgColor)
-                ctx.strokePath()
-                ctx.restoreGState()
+                if hasVisibleImageSlice {
+                    ctx.saveGState()
+                    ctx.addPath(path)
+                    ctx.setLineWidth(max(1.0, 1.0 * renderScale))
+                    ctx.setStrokeColor(NSColor(calibratedWhite: 0.5, alpha: 0.28).cgColor)
+                    ctx.strokePath()
+                    ctx.restoreGState()
+                }
 
             case .blur:
                 let strength = max(2.0, CGFloat(item.strokeWidth) * 1.6)
@@ -762,27 +1018,51 @@ enum CanvasRenderer {
                 ctx.addPath(path)
                 ctx.clip()
 
-                if !subCropRect.isNull,
+                if hasVisibleImageSlice,
+                   !subCropRect.isNull,
                    subCropRect.width >= 2,
-                   subCropRect.height >= 2,
-                   let patchCG = croppedCG.cropping(to: subCropRect),
-                   let blurredPatch = makePureCGBlurredImage(patchCG, downsampleFactor: max(4.0, strength * 2.4), passes: 3) {
-                    ctx.interpolationQuality = .high
-                    ctx.draw(blurredPatch, in: rRect.insetBy(dx: -4.0 * renderScale, dy: -4.0 * renderScale))
-                    ctx.setFillColor(NSColor(calibratedWhite: 0.5, alpha: 0.14).cgColor)
-                    ctx.fill(rRect)
-                } else {
-                    ctx.setFillColor(item.nsColor.cgColor)
-                    ctx.fill(rRect)
+                   subCropRect.height >= 2 {
+                    let patchKey = RedactionPatchKey(
+                        baseCropX: Int(geom.cropRect.origin.x.rounded()),
+                        baseCropY: Int(geom.cropRect.origin.y.rounded()),
+                        baseCropW: Int(geom.cropRect.width.rounded()),
+                        baseCropH: Int(geom.cropRect.height.rounded()),
+                        cropX: Int(subCropRect.origin.x),
+                        cropY: Int(subCropRect.origin.y),
+                        cropW: Int(subCropRect.width),
+                        cropH: Int(subCropRect.height),
+                        style: .blur,
+                        strokeTenths: Int((item.strokeWidth * 10.0).rounded()),
+                        cols: 0,
+                        rows: 0
+                    )
+                    let blurredPatch: CGImage?
+                    if let hit = RedactionPatchCache.shared.lookup(sourceImage: sourceImage, key: patchKey) {
+                        blurredPatch = hit
+                    } else if let patchCG = croppedCG.cropping(to: subCropRect),
+                              let built = makePureCGBlurredImage(patchCG, downsampleFactor: max(4.0, strength * 2.4), passes: 3) {
+                        RedactionPatchCache.shared.store(sourceImage: sourceImage, key: patchKey, image: built)
+                        blurredPatch = built
+                    } else {
+                        blurredPatch = nil
+                    }
+                    if let blurredPatch {
+                        ctx.interpolationQuality = .high
+                        ctx.draw(blurredPatch, in: visibleRect.insetBy(dx: -4.0 * renderScale, dy: -4.0 * renderScale))
+                        ctx.setFillColor(NSColor(calibratedWhite: 0.5, alpha: 0.14).cgColor)
+                        ctx.fill(visibleRect)
+                    }
                 }
                 ctx.restoreGState()
 
-                ctx.saveGState()
-                ctx.addPath(path)
-                ctx.setLineWidth(max(1.0, 1.0 * renderScale))
-                ctx.setStrokeColor(NSColor(calibratedWhite: 0.55, alpha: 0.30).cgColor)
-                ctx.strokePath()
-                ctx.restoreGState()
+                if hasVisibleImageSlice {
+                    ctx.saveGState()
+                    ctx.addPath(path)
+                    ctx.setLineWidth(max(1.0, 1.0 * renderScale))
+                    ctx.setStrokeColor(NSColor(calibratedWhite: 0.55, alpha: 0.30).cgColor)
+                    ctx.strokePath()
+                    ctx.restoreGState()
+                }
 
             case .solid:
                 ctx.saveGState()
@@ -804,65 +1084,46 @@ enum CanvasRenderer {
     }
 
     private static func makeScrambledMosaicCGImage(_ patchCG: CGImage, cols: Int, rows: Int) -> CGImage? {
-        let srcW = max(1, patchCG.width)
-        let srcH = max(1, patchCG.height)
-        guard let cs = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
-
-        var srcPixels = [UInt8](repeating: 0, count: srcH * srcW * 4)
-        guard let srcCtx = CGContext(
-            data: &srcPixels,
-            width: srcW,
-            height: srcH,
+        let cs = ImageAnalyzer.sharedSRGBColorSpace
+        // Downsample directly to the tiny (cols x rows) mosaic grid in C++/CoreGraphics (~100x less memory & CPU than full-res loop).
+        var gridPixels = [UInt8](repeating: 0, count: rows * cols * 4)
+        guard let gridCtx = CGContext(
+            data: &gridPixels,
+            width: cols,
+            height: rows,
             bitsPerComponent: 8,
-            bytesPerRow: srcW * 4,
+            bytesPerRow: cols * 4,
             space: cs,
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ) else {
             return nil
         }
-        srcCtx.draw(patchCG, in: CGRect(x: 0, y: 0, width: srcW, height: srcH))
+        gridCtx.interpolationQuality = .medium
+        gridCtx.draw(patchCG, in: CGRect(x: 0, y: 0, width: cols, height: rows))
 
-        var outPixels = [UInt8](repeating: 255, count: rows * cols * 4)
-
+        var outPixels = [UInt8](repeating: 0, count: rows * cols * 4)
         for r in 0..<rows {
             for c in 0..<cols {
                 let h = UInt32(truncatingIfNeeded: (c &* 73856093) ^ (r &* 19349663) ^ 0x9E3779B9)
                 let jitterCol = min(cols - 1, max(0, c + Int(h % 3) - 1))
                 let jitterRow = min(rows - 1, max(0, r + Int((h >> 4) % 3) - 1))
 
-                let x0 = (jitterCol * srcW) / cols
-                let x1 = max(x0 + 1, ((jitterCol + 1) * srcW) / cols)
-                let y0 = (jitterRow * srcH) / rows
-                let y1 = max(y0 + 1, ((jitterRow + 1) * srcH) / rows)
-
-                var rSum = 0, gSum = 0, bSum = 0, count = 0
-                let stepX = max(1, (x1 - x0) / 4)
-                let stepY = max(1, (y1 - y0) / 4)
-
-                for sy in stride(from: y0, to: min(srcH, y1), by: stepY) {
-                    for sx in stride(from: x0, to: min(srcW, x1), by: stepX) {
-                        let idx = (sy * srcW + sx) * 4
-                        rSum += Int(srcPixels[idx])
-                        gSum += Int(srcPixels[idx + 1])
-                        bSum += Int(srcPixels[idx + 2])
-                        count += 1
-                    }
-                }
-
-                var avgR = count > 0 ? (rSum / count) : 128
-                var avgG = count > 0 ? (gSum / count) : 128
-                var avgB = count > 0 ? (bSum / count) : 128
-
-                let delta = Int((h >> 8) % 33) - 16
-                avgR = min(255, max(0, avgR + delta))
-                avgG = min(255, max(0, avgG + delta))
-                avgB = min(255, max(0, avgB + delta))
-
+                let srcIdx = (jitterRow * cols + jitterCol) * 4
                 let outIdx = (r * cols + c) * 4
-                outPixels[outIdx] = UInt8(avgR)
-                outPixels[outIdx + 1] = UInt8(avgG)
-                outPixels[outIdx + 2] = UInt8(avgB)
-                outPixels[outIdx + 3] = 255
+                let avgA = Int(gridPixels[srcIdx + 3])
+                if avgA <= 4 {
+                    outPixels[outIdx] = 0
+                    outPixels[outIdx + 1] = 0
+                    outPixels[outIdx + 2] = 0
+                    outPixels[outIdx + 3] = 0
+                } else {
+                    let rawDelta = Int((h >> 8) % 33) - 16
+                    let scaledDelta = (rawDelta * avgA) / 255
+                    outPixels[outIdx]     = UInt8(min(avgA, max(0, Int(gridPixels[srcIdx]) + scaledDelta)))
+                    outPixels[outIdx + 1] = UInt8(min(avgA, max(0, Int(gridPixels[srcIdx + 1]) + scaledDelta)))
+                    outPixels[outIdx + 2] = UInt8(min(avgA, max(0, Int(gridPixels[srcIdx + 2]) + scaledDelta)))
+                    outPixels[outIdx + 3] = UInt8(avgA)
+                }
             }
         }
 
@@ -881,7 +1142,7 @@ enum CanvasRenderer {
     }
 
     private static func makePureCGBlurredImage(_ cgImage: CGImage, downsampleFactor: CGFloat, passes: Int) -> CGImage? {
-        guard let cs = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        let cs = ImageAnalyzer.sharedSRGBColorSpace
         let origW = max(4, cgImage.width)
         let origH = max(4, cgImage.height)
         let smallW = max(3, Int(CGFloat(origW) / max(2.0, downsampleFactor)))
@@ -1357,7 +1618,7 @@ enum CanvasRenderer {
                let bgCG = ImageAnalyzer.cgImage(from: bgImage) {
                 let finalCG: CGImage
                 if settings.wallpaperBlur > 0.5 {
-                    let blurKey = Int((settings.wallpaperBlur * Double(renderScale) * 2.0).rounded())
+                    let blurKey = Int((settings.wallpaperBlur * 4.0).rounded())
                     finalCG = WallpaperBlurCache.shared.blurredImage(
                         for: bgImage,
                         sourceCG: bgCG,

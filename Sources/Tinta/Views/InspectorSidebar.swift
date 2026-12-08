@@ -573,6 +573,7 @@ private struct NumericSliderRow: View {
     let theme: StudioTheme
 
     @StateObject private var editState = SliderRowEditState()
+    @FocusState private var isFieldFocused: Bool
 
     var body: some View {
         VStack(spacing: 2) {
@@ -592,6 +593,17 @@ private struct NumericSliderRow: View {
                         .textFieldStyle(.roundedBorder)
                         .font(.system(size: 10.5, design: .monospaced))
                         .frame(width: 54)
+                        .focused($isFieldFocused)
+                        .onAppear {
+                            DispatchQueue.main.async {
+                                isFieldFocused = true
+                            }
+                        }
+                        .onChange(of: isFieldFocused) { focused in
+                            if !focused && editState.isEditingNumber {
+                                commitEdit()
+                            }
+                        }
                         .onSubmit {
                             commitEdit()
                         }

@@ -38,8 +38,8 @@ enum VisionService {
             ("API Key", #"(?:sk|pk|rk|tvly|whsec)-[A-Za-z0-9_\-]{8,}|(?:ghp|gho|ghu|ghs|ghr|github_pat)_[A-Za-z0-9_]{12,}|AIza[0-9A-Za-z_\-]{16,}|AKIA[0-9A-Z]{12,}|xox[baprs]-[0-9A-Za-z\-]{10,}|eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}(?:\.[A-Za-z0-9_\-]*)?"#, 0),
             // Key-value secrets in terminals, .env files, headers, or UI forms (captures only group 1 = the secret value!)
             ("Secret", #"(?i)(?:api[_\-\s]?key|secret[_\-\s]?key|access[_\-\s]?token|auth[_\-\s]?token|client[_\-\s]?secret|password|passwd|pwd|bearer)\s*(?:[:=]\s*|\s+)(['\"]?[A-Za-z0-9._\-/+=$!@#%^&*~]{6,}['\"]?)"#, 1),
-            // Credit / Debit card numbers (13-19 digits separated by spaces or dashes)
-            ("Card Number", #"\b(?:\d[ \-]*?){13,19}\b"#, 0),
+            // Credit / Debit card numbers (13-19 digits separated by single optional space or dash; linear-time regex)
+            ("Card Number", #"\b\d(?:[ \-]?\d){12,18}\b"#, 0),
             // International / formatted phone numbers (e.g. +1 (555) 234-5678, +62 812-3456-7890)
             ("Phone", #"(?:\+\d{1,3}[\s.\-]?)?\(?\d{3}\)?[\s.\-]\d{3,4}[\s.\-]\d{4}\b"#, 0)
         ]
@@ -57,13 +57,39 @@ enum VisionService {
     }
 
     static func scanCGImageSync(_ cgImage: CGImage) -> OCRScanOutput {
+        // Downscale oversized 5K+ screenshots to <= 2400px before OCR (normalized bounding boxes are resolution-independent).
+        let ocrImage: CGImage
+        let longest = max(cgImage.width, cgImage.height)
+        if longest > 2400 {
+            let scale = 2400.0 / CGFloat(longest)
+            let w = max(1, Int((CGFloat(cgImage.width) * scale).rounded()))
+            let h = max(1, Int((CGFloat(cgImage.height) * scale).rounded()))
+            if let ctx = CGContext(
+                data: nil,
+                width: w,
+                height: h,
+                bitsPerComponent: 8,
+                bytesPerRow: w * 4,
+                space: ImageAnalyzer.sharedSRGBColorSpace,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) {
+                ctx.interpolationQuality = .high
+                ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: w, height: h))
+                ocrImage = ctx.makeImage() ?? cgImage
+            } else {
+                ocrImage = cgImage
+            }
+        } else {
+            ocrImage = cgImage
+        }
+
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         // CRITICAL: Disable dictionary spell-correction so emails, API keys, tokens, and IPs are read verbatim!
         request.usesLanguageCorrection = false
-        request.minimumTextHeight = 0.0
+        request.minimumTextHeight = 0.004
 
-        let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
+        let handler = VNImageRequestHandler(cgImage: ocrImage, options: [:])
         do {
             try handler.perform([request])
         } catch {
@@ -72,11 +98,33 @@ enum VisionService {
         }
 
         let observations = request.results ?? []
-        let sorted = observations.sorted { a, b in
-            if abs(a.boundingBox.maxY - b.boundingBox.maxY) > 0.018 {
+        // Strict weak ordering by Y descending, then group into visual rows (within 0.018) sorted strictly by X ascending.
+        let ySorted = observations.sorted { a, b in
+            if a.boundingBox.maxY != b.boundingBox.maxY {
                 return a.boundingBox.maxY > b.boundingBox.maxY
             }
             return a.boundingBox.minX < b.boundingBox.minX
+        }
+        var sorted: [VNRecognizedTextObservation] = []
+        sorted.reserveCapacity(ySorted.count)
+        var currentRow: [VNRecognizedTextObservation] = []
+        var rowAnchorMaxY: CGFloat = 0
+        for obs in ySorted {
+            if currentRow.isEmpty {
+                currentRow = [obs]
+                rowAnchorMaxY = obs.boundingBox.maxY
+            } else if abs(rowAnchorMaxY - obs.boundingBox.maxY) <= 0.018 {
+                currentRow.append(obs)
+            } else {
+                currentRow.sort { $0.boundingBox.minX < $1.boundingBox.minX }
+                sorted.append(contentsOf: currentRow)
+                currentRow = [obs]
+                rowAnchorMaxY = obs.boundingBox.maxY
+            }
+        }
+        if !currentRow.isEmpty {
+            currentRow.sort { $0.boundingBox.minX < $1.boundingBox.minX }
+            sorted.append(contentsOf: currentRow)
         }
 
         var recognizedLines: [OCRLineItem] = []

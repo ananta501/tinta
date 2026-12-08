@@ -7,22 +7,26 @@ import SwiftUI
 struct StudioWindowObserver: NSViewRepresentable {
     let onWindowAttached: (NSWindow) -> Void
 
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        DispatchQueue.main.async { [weak view] in
-            if let win = view?.window {
-                onWindowAttached(win)
-            }
+    final class WindowObserverView: NSView {
+        var onWindowAttached: ((NSWindow) -> Void)?
+        private weak var attachedWindow: NSWindow?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard let win = window, win !== attachedWindow else { return }
+            attachedWindow = win
+            onWindowAttached?(win)
         }
+    }
+
+    func makeNSView(context: Context) -> WindowObserverView {
+        let view = WindowObserverView()
+        view.onWindowAttached = onWindowAttached
         return view
     }
 
-    func updateNSView(_ nsView: NSView, context: Context) {
-        DispatchQueue.main.async { [weak nsView] in
-            if let win = nsView?.window {
-                onWindowAttached(win)
-            }
-        }
+    func updateNSView(_ nsView: WindowObserverView, context: Context) {
+        nsView.onWindowAttached = onWindowAttached
     }
 }
 

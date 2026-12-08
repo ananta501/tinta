@@ -24,7 +24,7 @@ enum PaintBoardFill: Equatable {
     static let dark  = PaintBoardFill.solid(r: 0.08, g: 0.09, b: 0.12)
 
     static func from(swiftUIColor: Color) -> PaintBoardFill {
-        let ns = NSColor(swiftUIColor).usingColorSpace(.sRGB) ?? .white
+        let ns = NSColor(swiftUIColor).usingColorSpace(.sRGB) ?? NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1.0)
         return .solid(
             r: Double(ns.redComponent),
             g: Double(ns.greenComponent),

@@ -13,6 +13,7 @@ struct AppleMusicLeftRail: View {
 
     @ObservedObject private var hotKeyManager = GlobalHotKeyManager.shared
     @StateObject private var composerState = PresetComposerState()
+    @FocusState private var isPresetFieldFocused: Bool
 
     var body: some View {
         ZStack {
@@ -271,8 +272,17 @@ struct AppleMusicLeftRail: View {
                         .textFieldStyle(.roundedBorder)
                         .controlSize(.small)
                         .font(.system(size: 11))
+                        .focused($isPresetFieldFocused)
+                        .onAppear {
+                            DispatchQueue.main.async {
+                                isPresetFieldFocused = true
+                            }
+                        }
                         .onSubmit {
                             viewModel.saveCurrentStyleAsPreset()
+                            composerState.isAddingPreset = false
+                        }
+                        .onExitCommand {
                             composerState.isAddingPreset = false
                         }
 
@@ -450,7 +460,7 @@ struct AppleMusicLeftRail: View {
                         Button {
                             viewModel.restoreHistoryEntry(item)
                         } label: {
-                            Image(nsImage: item.image)
+                            Image(nsImage: item.thumbnail)
                                 .resizable()
                                 .aspectRatio(contentMode: .fill)
                                 .frame(width: 56, height: 38)

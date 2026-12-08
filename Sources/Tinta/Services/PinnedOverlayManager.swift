@@ -36,6 +36,7 @@ final class PinnedOverlayManager {
             defer: false
         )
         panel.isFloatingPanel = true
+        panel.hidesOnDeactivate = false
         panel.level = .floating
         panel.isOpaque = false
         panel.backgroundColor = .clear

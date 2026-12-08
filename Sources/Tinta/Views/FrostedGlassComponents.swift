@@ -12,7 +12,7 @@ struct VisualEffectSurface: NSViewRepresentable {
         let view = NSVisualEffectView()
         view.material = material
         view.blendingMode = blendingMode
-        view.state = .active
+        view.state = .followsWindowActiveState
         view.isEmphasized = isEmphasized
         return view
     }
@@ -21,7 +21,7 @@ struct VisualEffectSurface: NSViewRepresentable {
         if nsView.material != material { nsView.material = material }
         if nsView.blendingMode != blendingMode { nsView.blendingMode = blendingMode }
         if nsView.isEmphasized != isEmphasized { nsView.isEmphasized = isEmphasized }
-        if nsView.state != .active { nsView.state = .active }
+        if nsView.state != .followsWindowActiveState { nsView.state = .followsWindowActiveState }
     }
 }
 
@@ -379,11 +379,17 @@ struct AppleMusicRailRow: View {
 
 @MainActor
 final class HotKeyRecorderState: ObservableObject {
+    private static weak var activeRecorder: HotKeyRecorderState?
+
     @Published var isRecording: Bool = false
     private var monitor: Any?
 
     func beginRecording(onCapture: @escaping (HotKeySpec) -> Void) {
+        if let existing = Self.activeRecorder, existing !== self {
+            existing.stopRecording()
+        }
         stopRecording()
+        Self.activeRecorder = self
         isRecording = true
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
@@ -402,6 +408,9 @@ final class HotKeyRecorderState: ObservableObject {
 
     func stopRecording() {
         isRecording = false
+        if Self.activeRecorder === self {
+            Self.activeRecorder = nil
+        }
         if let m = monitor {
             NSEvent.removeMonitor(m)
             monitor = nil
@@ -466,7 +475,7 @@ struct StudioSettingsSheet: View {
             VisualEffectSurface(material: .sheet, blendingMode: .withinWindow)
             theme.rightSheetTint
 
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 14) {
                 HStack {
                     HStack(spacing: 8) {
                         TintaDropLogoMark(size: 20)
@@ -482,6 +491,11 @@ struct StudioSettingsSheet: View {
                     .tint(theme.brandSolidFill)
                     .controlSize(.small)
                 }
+                .padding(.horizontal, 20)
+                .padding(.top, 20)
+
+                ScrollView(.vertical, showsIndicators: true) {
+                    VStack(alignment: .leading, spacing: 16) {
 
                 // 1. Appearance (Auto System Detect / Light / Dark)
                 VStack(alignment: .leading, spacing: 8) {
@@ -779,10 +793,14 @@ struct StudioSettingsSheet: View {
                     .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(theme.flatCardFill))
                     .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(theme.flatCardBorder, lineWidth: 1))
                 }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 20)
+                }
             }
-            .padding(20)
         }
         .frame(width: 520)
+        .frame(minHeight: 420, idealHeight: 600, maxHeight: 620)
         .preferredColorScheme(viewModel.effectiveColorScheme)
         .onAppear {
             viewModel.refreshSystemAppearance()

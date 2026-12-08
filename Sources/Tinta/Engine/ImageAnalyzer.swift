@@ -17,6 +17,33 @@ struct ImageAnalysisResult {
 }
 
 enum ImageAnalyzer {
+    static let sharedSRGBColorSpace: CGColorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+
+    /// Generates a lightweight thumbnail `NSImage` for UI lists (Recent Snaps) to avoid decoding 5K bitmaps in SwiftUI thumbnails.
+    static func makeThumbnail(from image: NSImage, maxDimension: CGFloat = 140) -> NSImage {
+        guard let cg = cgImage(from: image) else { return image }
+        let w = CGFloat(cg.width)
+        let h = CGFloat(cg.height)
+        let longest = max(w, h)
+        guard longest > maxDimension, longest > 1 else { return image }
+        let scale = maxDimension / longest
+        let tw = max(1, Int((w * scale).rounded()))
+        let th = max(1, Int((h * scale).rounded()))
+        guard let ctx = CGContext(
+            data: nil,
+            width: tw,
+            height: th,
+            bitsPerComponent: 8,
+            bytesPerRow: tw * 4,
+            space: sharedSRGBColorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return image }
+        ctx.interpolationQuality = .medium
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: tw, height: th))
+        guard let thumbCG = ctx.makeImage() else { return image }
+        return NSImage(cgImage: thumbCG, size: NSSize(width: CGFloat(tw) / 2.0, height: CGFloat(th) / 2.0))
+    }
+
     /// Analyzes a screenshot's perimeter pixels to infer its background fill color and tight content bounds for Auto-Balance.
     static func analyze(_ image: NSImage) -> ImageAnalysisResult {
         guard let cgImage = cgImage(from: image) else {
@@ -28,78 +55,94 @@ enum ImageAnalyzer {
             )
         }
 
-        let width = cgImage.width
-        let height = cgImage.height
-        let fullRect = CGRect(x: 0, y: 0, width: width, height: height)
+        let fullWidth = cgImage.width
+        let fullHeight = cgImage.height
+        let fullRect = CGRect(x: 0, y: 0, width: fullWidth, height: fullHeight)
 
-        guard width >= 8, height >= 8 else {
+        guard fullWidth >= 8, fullHeight >= 8 else {
             return ImageAnalysisResult(
                 dominantEdgeColor: .white,
                 isUniformEdgeBackground: false,
                 contentCropRect: fullRect,
-                originalPixelSize: CGSize(width: width, height: height)
+                originalPixelSize: CGSize(width: fullWidth, height: fullHeight)
             )
         }
+
+        // Downsample large screenshots to <= 512px before pixel scanning (~60x faster, <1 MB buffer vs ~59 MB on 5K).
+        let maxSampleDim = 512
+        let longest = max(fullWidth, fullHeight)
+        let sampleScale: CGFloat = (longest > maxSampleDim) ? (CGFloat(maxSampleDim) / CGFloat(longest)) : 1.0
+        let width = max(8, Int((CGFloat(fullWidth) * sampleScale).rounded()))
+        let height = max(8, Int((CGFloat(fullHeight) * sampleScale).rounded()))
 
         let bytesPerPixel = 4
         let bytesPerRow = width * bytesPerPixel
         var pixels = [UInt8](repeating: 0, count: height * bytesPerRow)
 
-        guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
-              let ctx = CGContext(
+        guard let ctx = CGContext(
                 data: &pixels,
                 width: width,
                 height: height,
                 bitsPerComponent: 8,
                 bytesPerRow: bytesPerRow,
-                space: colorSpace,
+                space: sharedSRGBColorSpace,
                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
               ) else {
             return ImageAnalysisResult(
                 dominantEdgeColor: .white,
                 isUniformEdgeBackground: false,
                 contentCropRect: fullRect,
-                originalPixelSize: CGSize(width: width, height: height)
+                originalPixelSize: CGSize(width: fullWidth, height: fullHeight)
             )
         }
 
+        ctx.interpolationQuality = .low
         ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
 
         // Note: In a standard unflipped CGBitmapContext, row 0 in memory corresponds to the TOP row of cgImage.
-        // Inset slightly (2px) from absolute outer border in case window capture caught a 1px OS border ring.
-        let insetSample = min(3, min(width, height) / 8)
+        // Inset slightly from absolute outer border in case window capture caught a 1px OS border ring.
+        let insetSample = min(2, min(width, height) / 8)
         var buckets: [Int: (count: Int, rSum: Int, gSum: Int, bSum: Int)] = [:]
         var perimeterSamples: [(r: Int, g: Int, b: Int)] = []
+        var transparentSampleCount = 0
 
-        func recordPixel(x: Int, y: Int) {
-            let idx = y * bytesPerRow + x * bytesPerPixel
-            let a = Int(pixels[idx + 3])
-            guard a > 200 else { return }
-            let r = Int(pixels[idx])
-            let g = Int(pixels[idx + 1])
-            let b = Int(pixels[idx + 2])
-            perimeterSamples.append((r, g, b))
-            // Quantize to 5 bits per channel (8-unit bins) to group near-identical tones
-            let key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3)
-            var entry = buckets[key] ?? (0, 0, 0, 0)
-            entry.count += 1
-            entry.rSum += r
-            entry.gSum += g
-            entry.bSum += b
-            buckets[key] = entry
+        pixels.withUnsafeBufferPointer { buf in
+            guard let base = buf.baseAddress else { return }
+
+            func recordPixel(x: Int, y: Int) {
+                let idx = y * bytesPerRow + x * bytesPerPixel
+                let a = Int(base[idx + 3])
+                guard a > 200 else {
+                    transparentSampleCount += 1
+                    return
+                }
+                let r = Int(base[idx])
+                let g = Int(base[idx + 1])
+                let b = Int(base[idx + 2])
+                perimeterSamples.append((r, g, b))
+                let key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3)
+                var entry = buckets[key] ?? (0, 0, 0, 0)
+                entry.count += 1
+                entry.rSum += r
+                entry.gSum += g
+                entry.bSum += b
+                buckets[key] = entry
+            }
+
+            let xStep = max(1, width / 160)
+            let yStep = max(1, height / 160)
+
+            for x in stride(from: insetSample, to: width - insetSample, by: xStep) {
+                recordPixel(x: x, y: insetSample)
+                recordPixel(x: x, y: height - 1 - insetSample)
+            }
+            for y in stride(from: insetSample, to: height - insetSample, by: yStep) {
+                recordPixel(x: insetSample, y: y)
+                recordPixel(x: width - 1 - insetSample, y: y)
+            }
         }
 
-        let xStep = max(1, width / 200)
-        let yStep = max(1, height / 200)
-
-        for x in stride(from: insetSample, to: width - insetSample, by: xStep) {
-            recordPixel(x: x, y: insetSample)
-            recordPixel(x: x, y: height - 1 - insetSample)
-        }
-        for y in stride(from: insetSample, to: height - insetSample, by: yStep) {
-            recordPixel(x: insetSample, y: y)
-            recordPixel(x: width - 1 - insetSample, y: y)
-        }
+        let hasAlphaTransparency = transparentSampleCount > 0
 
         guard let bestBucket = buckets.values.max(by: { $0.count < $1.count }),
               bestBucket.count > 0,
@@ -108,7 +151,8 @@ enum ImageAnalyzer {
                 dominantEdgeColor: .white,
                 isUniformEdgeBackground: false,
                 contentCropRect: fullRect,
-                originalPixelSize: CGSize(width: width, height: height)
+                originalPixelSize: CGSize(width: fullWidth, height: fullHeight),
+                hasAlphaTransparency: hasAlphaTransparency
             )
         }
 
@@ -140,46 +184,82 @@ enum ImageAnalyzer {
                 dominantEdgeColor: dominantColor,
                 isUniformEdgeBackground: false,
                 contentCropRect: fullRect,
-                originalPixelSize: CGSize(width: width, height: height)
+                originalPixelSize: CGSize(width: fullWidth, height: fullHeight),
+                hasAlphaTransparency: hasAlphaTransparency
             )
         }
 
-        // Scan for tight content bounding box (ignoring up to 2px outer frame artifact)
+        // Scan inward from all 4 edges using unsafe buffer access so the entire interior is skipped.
         let borderSkip = min(2, min(width, height) / 16)
         let diffThresholdSq = 22 * 22 * 3
 
-        func isForeground(x: Int, y: Int) -> Bool {
-            let idx = y * bytesPerRow + x * bytesPerPixel
-            let a = Int(pixels[idx + 3])
-            if a < 200 { return false }
-            let dr = Int(pixels[idx]) - bgR
-            let dg = Int(pixels[idx + 1]) - bgG
-            let db = Int(pixels[idx + 2]) - bgB
-            return (dr * dr + dg * dg + db * db) > diffThresholdSq
-        }
-
         var minX = width
-        var maxX = 0
+        var maxX = -1
         var minY = height
-        var maxY = 0
+        var maxY = -1
 
-        // Require at least 2 foreground pixels in a row/col scan or check every pixel cleanly
-        for y in borderSkip..<(height - borderSkip) {
-            var rowHits = 0
-            var rowMinX = width
-            var rowMaxX = 0
-            for x in borderSkip..<(width - borderSkip) {
-                if isForeground(x: x, y: y) {
-                    rowHits += 1
-                    if x < rowMinX { rowMinX = x }
-                    if x > rowMaxX { rowMaxX = x }
-                }
+        pixels.withUnsafeBufferPointer { buf in
+            guard let base = buf.baseAddress else { return }
+
+            @inline(__always)
+            func isForeground(_ x: Int, _ y: Int) -> Bool {
+                let idx = y * bytesPerRow + x * bytesPerPixel
+                if Int(base[idx + 3]) < 200 { return false }
+                let dr = Int(base[idx]) - bgR
+                let dg = Int(base[idx + 1]) - bgG
+                let db = Int(base[idx + 2]) - bgB
+                return (dr * dr + dg * dg + db * db) > diffThresholdSq
             }
-            if rowHits >= 2 {
-                if y < minY { minY = y }
-                if y > maxY { maxY = y }
-                if rowMinX < minX { minX = rowMinX }
-                if rowMaxX > maxX { maxX = rowMaxX }
+
+            // 1. Top-down for minY
+            for y in borderSkip..<(height - borderSkip) {
+                var hits = 0
+                for x in borderSkip..<(width - borderSkip) {
+                    if isForeground(x, y) {
+                        hits += 1
+                        if hits >= 2 { minY = y; break }
+                    }
+                }
+                if minY < height { break }
+            }
+            guard minY < height else { return }
+
+            // 2. Bottom-up for maxY
+            for y in stride(from: height - 1 - borderSkip, through: minY, by: -1) {
+                var hits = 0
+                for x in borderSkip..<(width - borderSkip) {
+                    if isForeground(x, y) {
+                        hits += 1
+                        if hits >= 2 { maxY = y; break }
+                    }
+                }
+                if maxY >= 0 { break }
+            }
+            guard maxY >= minY else { return }
+
+            // 3. Left-to-right within minY...maxY for minX
+            for x in borderSkip..<(width - borderSkip) {
+                var hits = 0
+                for y in minY...maxY {
+                    if isForeground(x, y) {
+                        hits += 1
+                        if hits >= 2 { minX = x; break }
+                    }
+                }
+                if minX < width { break }
+            }
+            guard minX < width else { return }
+
+            // 4. Right-to-left within minY...maxY for maxX
+            for x in stride(from: width - 1 - borderSkip, through: minX, by: -1) {
+                var hits = 0
+                for y in minY...maxY {
+                    if isForeground(x, y) {
+                        hits += 1
+                        if hits >= 2 { maxX = x; break }
+                    }
+                }
+                if maxX >= 0 { break }
             }
         }
 
@@ -188,36 +268,71 @@ enum ImageAnalyzer {
                 dominantEdgeColor: dominantColor,
                 isUniformEdgeBackground: true,
                 contentCropRect: fullRect,
-                originalPixelSize: CGSize(width: width, height: height)
+                originalPixelSize: CGSize(width: fullWidth, height: fullHeight),
+                hasAlphaTransparency: hasAlphaTransparency
             )
         }
 
         let cropW = maxX - minX + 1
         let cropH = maxY - minY + 1
 
-        // Sanity guard: don't collapse tiny flecks (< 15% of image area)
+        // Sanity guard: don't collapse tiny flecks (< 6% of image area)
         if Double(cropW * cropH) < Double(width * height) * 0.06 {
             return ImageAnalysisResult(
                 dominantEdgeColor: dominantColor,
                 isUniformEdgeBackground: false,
                 contentCropRect: fullRect,
-                originalPixelSize: CGSize(width: width, height: height)
+                originalPixelSize: CGSize(width: fullWidth, height: fullHeight),
+                hasAlphaTransparency: hasAlphaTransparency
             )
         }
 
-        let cropRect = CGRect(x: minX, y: minY, width: cropW, height: cropH)
+        let invScaleX = CGFloat(fullWidth) / CGFloat(width)
+        let invScaleY = CGFloat(fullHeight) / CGFloat(height)
+        let fullMinX = max(0, floor(CGFloat(minX) * invScaleX))
+        let fullMinY = max(0, floor(CGFloat(minY) * invScaleY))
+        let fullCropW = min(CGFloat(fullWidth) - fullMinX, ceil(CGFloat(cropW) * invScaleX))
+        let fullCropH = min(CGFloat(fullHeight) - fullMinY, ceil(CGFloat(cropH) * invScaleY))
+        let cropRect = CGRect(x: fullMinX, y: fullMinY, width: max(1, fullCropW), height: max(1, fullCropH))
+
         return ImageAnalysisResult(
             dominantEdgeColor: dominantColor,
             isUniformEdgeBackground: true,
             contentCropRect: cropRect,
-            originalPixelSize: CGSize(width: width, height: height)
+            originalPixelSize: CGSize(width: fullWidth, height: fullHeight),
+            hasAlphaTransparency: hasAlphaTransparency
         )
     }
 
     static func cgImage(from image: NSImage) -> CGImage? {
+        if image.representations.count == 1,
+           let bitmap = image.representations.first as? NSBitmapImageRep,
+           let cg = bitmap.cgImage {
+            return cg
+        }
         var rect = CGRect(origin: .zero, size: image.size)
         if let cg = image.cgImage(forProposedRect: &rect, context: nil, hints: nil) {
             return cg
+        }
+        let pxW = max(1, Int(image.size.width.rounded()))
+        let pxH = max(1, Int(image.size.height.rounded()))
+        if let ctx = CGContext(
+            data: nil,
+            width: pxW,
+            height: pxH,
+            bitsPerComponent: 8,
+            bytesPerRow: pxW * 4,
+            space: sharedSRGBColorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) {
+            let gCtx = NSGraphicsContext(cgContext: ctx, flipped: false)
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = gCtx
+            image.draw(in: NSRect(x: 0, y: 0, width: pxW, height: pxH))
+            NSGraphicsContext.restoreGraphicsState()
+            if let cg = ctx.makeImage() {
+                return cg
+            }
         }
         guard let tiff = image.tiffRepresentation,
               let bitmap = NSBitmapImageRep(data: tiff) else {

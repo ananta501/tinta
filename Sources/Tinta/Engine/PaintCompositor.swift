@@ -7,27 +7,42 @@ enum PaintCompositor {
         boardPixelSize: CGSize,
         items: [PaintScreenshotItem],
         fill: PaintBoardFill,
-        itemStyle: PaintItemCardStyle = .none
+        itemStyle: PaintItemCardStyle = .none,
+        maxDimension: CGFloat? = nil
     ) -> NSImage {
-        let width = max(64, Int(boardPixelSize.width.rounded()))
-        let height = max(64, Int(boardPixelSize.height.rounded()))
-        let cs = CGColorSpace(name: CGColorSpace.sRGB)!
+        let fullWidth = max(64, Int(boardPixelSize.width.rounded()))
+        let fullHeight = max(64, Int(boardPixelSize.height.rounded()))
+        let scale: CGFloat
+        if let cap = maxDimension {
+            let longest = CGFloat(max(fullWidth, fullHeight))
+            scale = (longest > cap && longest > 1) ? (cap / longest) : 1.0
+        } else {
+            scale = 1.0
+        }
+        let ctxWidth = max(32, Int((CGFloat(fullWidth) * scale).rounded()))
+        let ctxHeight = max(32, Int((CGFloat(fullHeight) * scale).rounded()))
+        let cs = ImageAnalyzer.sharedSRGBColorSpace
 
         guard let ctx = CGContext(
             data: nil,
-            width: width,
-            height: height,
+            width: ctxWidth,
+            height: ctxHeight,
             bitsPerComponent: 8,
-            bytesPerRow: width * 4,
+            bytesPerRow: ctxWidth * 4,
             space: cs,
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ) else {
-            return NSImage(size: NSSize(width: width / 2, height: height / 2))
+            return NSImage(size: NSSize(width: fullWidth / 2, height: fullHeight / 2))
         }
 
-        ctx.interpolationQuality = .high
+        ctx.interpolationQuality = (scale < 0.99) ? .medium : .high
         ctx.setShouldAntialias(true)
+        if scale < 0.999 {
+            ctx.scaleBy(x: scale, y: scale)
+        }
 
+        let width = fullWidth
+        let height = fullHeight
         let fullRect = CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(height))
         ctx.clear(fullRect)
 

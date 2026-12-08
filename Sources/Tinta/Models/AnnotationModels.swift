@@ -136,7 +136,7 @@ struct AnnotationItem: Identifiable, Equatable {
         self.kind = kind
         self.start = start
         self.end = end
-        let rgb = color.usingColorSpace(.sRGB) ?? .systemRed
+        let rgb = color.usingColorSpace(.sRGB) ?? NSColor(srgbRed: 1.0, green: 0.23, blue: 0.19, alpha: 1.0)
         self.colorR = Double(rgb.redComponent)
         self.colorG = Double(rgb.greenComponent)
         self.colorB = Double(rgb.blueComponent)
@@ -153,7 +153,7 @@ struct AnnotationItem: Identifiable, Equatable {
     }
 
     mutating func setColor(_ color: Color) {
-        let ns = NSColor(color).usingColorSpace(.sRGB) ?? .systemRed
+        let ns = NSColor(color).usingColorSpace(.sRGB) ?? NSColor(srgbRed: 1.0, green: 0.23, blue: 0.19, alpha: 1.0)
         colorR = Double(ns.redComponent)
         colorG = Double(ns.greenComponent)
         colorB = Double(ns.blueComponent)
@@ -203,7 +203,7 @@ struct SavedStylePreset: Identifiable, Codable, Equatable {
 
     static func from(name: String, settings: StyleSettings) -> SavedStylePreset {
         func rgb(_ c: Color) -> [Double] {
-            let ns = NSColor(c).usingColorSpace(.sRGB) ?? .white
+            let ns = NSColor(c).usingColorSpace(.sRGB) ?? NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1.0)
             return [Double(ns.redComponent), Double(ns.greenComponent), Double(ns.blueComponent)]
         }
         return SavedStylePreset(
@@ -275,6 +275,22 @@ struct SavedStylePreset: Identifiable, Codable, Equatable {
 struct HistoryEntry: Identifiable {
     let id: UUID = UUID()
     let image: NSImage
+    let thumbnail: NSImage
+    let analysis: ImageAnalysisResult?
     let label: String
     let timestamp: Date
+
+    init(
+        image: NSImage,
+        thumbnail: NSImage? = nil,
+        analysis: ImageAnalysisResult? = nil,
+        label: String,
+        timestamp: Date
+    ) {
+        self.image = image
+        self.thumbnail = thumbnail ?? ImageAnalyzer.makeThumbnail(from: image)
+        self.analysis = analysis
+        self.label = label
+        self.timestamp = timestamp
+    }
 }

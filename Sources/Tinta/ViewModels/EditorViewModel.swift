@@ -34,9 +34,14 @@ final class EditorViewModel: ObservableObject {
                     return
                 }
             }
-            persistWorkflowPreferences()
+            if shouldPersistWorkflowPrefs(from: oldValue, to: settings) {
+                persistWorkflowPreferences()
+            }
             if shouldRefreshCanvas(from: oldValue, to: settings) {
                 refreshPreview()
+            } else if oldValue.exportScale != settings.exportScale {
+                let dims = CanvasRenderer.outputPixelDimensions(analysis: analysis, settings: settings)
+                self.outputDimensionsText = "\(dims.width) × \(dims.height) px"
             }
         }
     }
@@ -56,8 +61,14 @@ final class EditorViewModel: ObservableObject {
     // Active Tool & Zoom / Pan / Peek Original
     @Published var activeTool: EditorTool = .select {
         didSet {
-            if oldValue == .text && activeTool != .text && isInlineTextEditing {
+            if activeTool != oldValue && isInlineTextEditing {
                 commitInlineTextEdit()
+            }
+            if activeTool != oldValue {
+                draftAnnotation = nil
+                if activeTool != .select {
+                    selectedAnnotationID = nil
+                }
             }
             if activeTool == .crop {
                 enterCropMode()
@@ -95,6 +106,8 @@ final class EditorViewModel: ObservableObject {
 
     private var isSyncingInspector = false
     private var isRestoringPreferences = false
+    private var isBatchingUpdates = false
+    private var isPaintSourcePreviewOnly = false
 
     @Published var annotationColor: Color = Color(red: 0.169, green: 0.231, blue: 1.00) {
         didSet {
@@ -121,8 +134,8 @@ final class EditorViewModel: ObservableObject {
                 textFontSize = clamped
                 return
             }
-            persistWorkflowPreferences()
             guard !isSyncingInspector else { return }
+            persistWorkflowPreferences()
             applyFontSizeToSelectionIfNeeded()
             if isInlineTextEditing { refreshPreview() }
         }
@@ -240,7 +253,7 @@ final class EditorViewModel: ObservableObject {
         let initialAnalysis = ImageAnalyzer.analyze(initial)
         self.sourceImage = initial
         self.analysis = initialAnalysis
-        self.history = [HistoryEntry(image: initial, label: "Sample Card", timestamp: Date())]
+        self.history = [HistoryEntry(image: initial, analysis: initialAnalysis, label: "Sample Card", timestamp: Date())]
         loadPresetsFromStorage()
         loadWorkflowPreferences()
         startObservingSystemAppearance()
@@ -290,33 +303,37 @@ final class EditorViewModel: ObservableObject {
         }
     }
 
+    private func shouldPersistWorkflowPrefs(from old: StyleSettings, to new: StyleSettings) -> Bool {
+        old.autoCopyAfterSnap != new.autoCopyAfterSnap
+            || old.hideWindowAfterCopy != new.hideWindowAfterCopy
+            || old.exportFormat != new.exportFormat
+            || old.exportScale != new.exportScale
+            || old.themeMode != new.themeMode
+            || old.quickSaveFolderPath != new.quickSaveFolderPath
+    }
+
     private func shouldRefreshCanvas(from old: StyleSettings, to new: StyleSettings) -> Bool {
-        // Switching UI theme or auto-copy preference should never waste CPU re-rendering the CoreGraphics canvas.
-        if old.themeMode != new.themeMode
-            && old.backgroundMode == new.backgroundMode
-            && old.selectedPreset == new.selectedPreset
-            && old.padding == new.padding
-            && old.inset == new.inset
-            && old.cornerRadius == new.cornerRadius
-            && old.shadowIntensity == new.shadowIntensity
-            && old.imageScale == new.imageScale
-            && old.autoBalance == new.autoBalance
-            && old.useAutoInsetColor == new.useAutoInsetColor
-            && old.manualInsetColor == new.manualInsetColor
-            && old.manualCropRectNormalized == new.manualCropRectNormalized
-            && old.aspectRatio == new.aspectRatio
-            && old.windowChrome == new.windowChrome
-            && old.customStartColor == new.customStartColor
-            && old.customEndColor == new.customEndColor
-            && old.customAngle == new.customAngle
-            && old.solidColor == new.solidColor
-            && old.wallpaperImage === new.wallpaperImage
-            && old.wallpaperBlur == new.wallpaperBlur
-            && old.wallpaperDim == new.wallpaperDim
-            && old.exportScale == new.exportScale {
-            return false
-        }
-        return true
+        // Only re-render the CoreGraphics canvas when an actual visual/layout property changed.
+        old.backgroundMode != new.backgroundMode
+            || old.selectedPreset != new.selectedPreset
+            || old.padding != new.padding
+            || old.inset != new.inset
+            || old.cornerRadius != new.cornerRadius
+            || old.shadowIntensity != new.shadowIntensity
+            || old.imageScale != new.imageScale
+            || old.autoBalance != new.autoBalance
+            || old.useAutoInsetColor != new.useAutoInsetColor
+            || old.manualInsetColor != new.manualInsetColor
+            || old.manualCropRectNormalized != new.manualCropRectNormalized
+            || old.aspectRatio != new.aspectRatio
+            || old.windowChrome != new.windowChrome
+            || old.customStartColor != new.customStartColor
+            || old.customEndColor != new.customEndColor
+            || old.customAngle != new.customAngle
+            || old.solidColor != new.solidColor
+            || old.wallpaperImage !== new.wallpaperImage
+            || old.wallpaperBlur != new.wallpaperBlur
+            || old.wallpaperDim != new.wallpaperDim
     }
 
     var isCropModeActive: Bool {
@@ -425,30 +442,38 @@ final class EditorViewModel: ObservableObject {
 
         switch mode {
         case .paint:
+            let incomingStudioCrop = settings.manualCropRectNormalized
             savedStudioSettingsBeforePaint = settings
             savedStudioSingleImage = sourceImage
 
-            // Switch to plain white blank MS-Paint workspace (`Flush` 0px frame) without overwriting Studio prefs
+            // Switch to plain white blank MS-Paint workspace (`Flush` 0px frame) in one batched mutation
+            isBatchingUpdates = true
             isRestoringPreferences = true
-            settings.padding = 0
-            settings.inset = 0
-            settings.cornerRadius = 0
-            settings.shadowIntensity = 0
-            settings.imageScale = 100
-            settings.autoBalance = false
-            settings.manualCropRectNormalized = nil
-            settings.aspectRatio = .auto
-            settings.windowChrome = .none
-            settings.backgroundMode = .solid
-            settings.solidColor = .white
+            var paintSettings = settings
+            paintSettings.padding = 0
+            paintSettings.inset = 0
+            paintSettings.cornerRadius = 0
+            paintSettings.shadowIntensity = 0
+            paintSettings.imageScale = 100
+            paintSettings.autoBalance = false
+            paintSettings.manualCropRectNormalized = nil
+            paintSettings.aspectRatio = .auto
+            paintSettings.windowChrome = .none
+            paintSettings.backgroundMode = .solid
+            paintSettings.solidColor = .white
+            settings = paintSettings
             isRestoringPreferences = false
 
             paintBoardFill = .white
 
             if paintItems.isEmpty {
-                let firstItem = PaintScreenshotItem(image: sourceImage, label: "Screenshot 1")
-                let imgW = firstItem.naturalPixelSize.width
-                let imgH = firstItem.naturalPixelSize.height
+                var firstItem = PaintScreenshotItem(image: sourceImage, label: "Screenshot 1")
+                if let crop = incomingStudioCrop {
+                    firstItem.cropNormalized = crop
+                }
+                let crop = firstItem.cropNormalized
+                let imgW = max(20.0, (firstItem.naturalPixelSize.width * crop.width).rounded())
+                let imgH = max(20.0, (firstItem.naturalPixelSize.height * crop.height).rounded())
                 let margin: CGFloat = 24.0
                 // Provide immediate plain white workspace room on right & bottom so user can paste/snap next SS or resize freely
                 let initBoardW = max(1400.0, imgW + 440.0)
@@ -458,19 +483,32 @@ final class EditorViewModel: ObservableObject {
 
                 // Remap any existing annotations onto Screenshot 1's position on the Paint board
                 if !annotations.isEmpty {
+                    let cw = max(0.001, crop.width)
+                    let ch = max(0.001, crop.height)
                     annotations = annotations.map { ann in
                         var copy = ann
+                        let sx = (ann.start.x - crop.minX) / cw
+                        let sy = (ann.start.y - crop.minY) / ch
+                        let ex = (ann.end.x - crop.minX) / cw
+                        let ey = (ann.end.y - crop.minY) / ch
                         copy.start = CGPoint(
-                            x: (margin + ann.start.x * imgW) / initBoardW,
-                            y: (margin + ann.start.y * imgH) / initBoardH
+                            x: min(1.0, max(0.0, (margin + sx * imgW) / initBoardW)),
+                            y: min(1.0, max(0.0, (margin + sy * imgH) / initBoardH))
                         )
                         copy.end = CGPoint(
-                            x: (margin + ann.end.x * imgW) / initBoardW,
-                            y: (margin + ann.end.y * imgH) / initBoardH
+                            x: min(1.0, max(0.0, (margin + ex * imgW) / initBoardW)),
+                            y: min(1.0, max(0.0, (margin + ey * imgH) / initBoardH))
                         )
                         if case .freehand(let pts, let style) = ann.kind {
                             copy.kind = .freehand(
-                                points: pts.map { CGPoint(x: (margin + $0.x * imgW) / initBoardW, y: (margin + $0.y * imgH) / initBoardH) },
+                                points: pts.map { p in
+                                    let px = (p.x - crop.minX) / cw
+                                    let py = (p.y - crop.minY) / ch
+                                    return CGPoint(
+                                        x: min(1.0, max(0.0, (margin + px * imgW) / initBoardW)),
+                                        y: min(1.0, max(0.0, (margin + py * imgH) / initBoardH))
+                                    )
+                                },
                                 style: style
                             )
                         }
@@ -491,16 +529,21 @@ final class EditorViewModel: ObservableObject {
             zoomLevel = 1.0
             panOffset = .zero
             latestOCR = nil
+            isBatchingUpdates = false
             rebuildPaintBoardComposite()
             showToast("Paint Mode · Drag edges to resize white space or Snap/Paste more screenshots")
 
         case .studio:
+            ensureFullResPaintCompositeIfNeeded()
             let currentTheme = settings.themeMode
             let currentFmt = settings.exportFormat
             let currentScl = settings.exportScale
             let currentAutoCopy = settings.autoCopyAfterSnap
 
+            isBatchingUpdates = true
             workspaceMode = .studio
+            activeTool = .select
+            croppingPaintItemID = nil
             selectedPaintItemID = nil
             activeAlignmentGuide = PaintAlignmentGuide()
 
@@ -509,11 +552,13 @@ final class EditorViewModel: ObservableObject {
                 restored.exportFormat = currentFmt
                 restored.exportScale = currentScl
                 restored.autoCopyAfterSnap = currentAutoCopy
+                restored.manualCropRectNormalized = nil
                 isRestoringPreferences = true
                 settings = restored
                 isRestoringPreferences = false
             } else {
                 settings.resetLayout()
+                settings.manualCropRectNormalized = nil
             }
 
             // If user combined multiple screenshots in Paint Mode, keep their composite + annotations ready to frame in Studio Mode;
@@ -566,11 +611,17 @@ final class EditorViewModel: ObservableObject {
                 analysis = ImageAnalyzer.analyze(sourceImage)
             }
 
+            // Clear paintItems & saved Studio single-image reference on exit to release RAM and ensure clean future round-trips.
+            paintItems.removeAll()
+            savedStudioSingleImage = nil
+            savedStudioSettingsBeforePaint = nil
+
             undoStack.removeAll()
             redoStack.removeAll()
             zoomLevel = 1.0
             panOffset = .zero
             latestOCR = nil
+            isBatchingUpdates = false
             refreshPreview()
             showToast("Studio Mode")
         }
@@ -580,14 +631,16 @@ final class EditorViewModel: ObservableObject {
         setWorkspaceMode(workspaceMode == .paint ? .studio : .paint)
     }
 
-    func rebuildPaintBoardComposite() {
+    func rebuildPaintBoardComposite(previewOnly: Bool = false) {
         guard workspaceMode == .paint else { return }
         let boardImg = PaintCompositor.renderBoardImage(
             boardPixelSize: paintBoardSize,
             items: paintItems,
             fill: paintBoardFill,
-            itemStyle: paintItemStyle
+            itemStyle: paintItemStyle,
+            maxDimension: previewOnly ? 1800 : nil
         )
+        self.isPaintSourcePreviewOnly = previewOnly
         self.sourceImage = boardImg
         self.analysis = PaintCompositor.fastBoardAnalysis(
             boardPixelSize: paintBoardSize,
@@ -595,6 +648,11 @@ final class EditorViewModel: ObservableObject {
         )
         self.latestOCR = nil
         refreshPreview()
+    }
+
+    private func ensureFullResPaintCompositeIfNeeded() {
+        guard workspaceMode == .paint, isPaintSourcePreviewOnly else { return }
+        rebuildPaintBoardComposite(previewOnly: false)
     }
 
     func appendScreenshotToPaintBoard(_ image: NSImage, label: String = "Screenshot", fromSnap: Bool = false) {
@@ -656,6 +714,7 @@ final class EditorViewModel: ObservableObject {
         selectedPaintItemID = nil
         selectedAnnotationID = nil
         paintBoardFill = .white
+        syncSettingsFromPaintBoardFill(.white)
         paintBoardSize = CGSize(width: max(320, width), height: max(240, height))
         zoomLevel = 1.0
         panOffset = .zero
@@ -729,7 +788,11 @@ final class EditorViewModel: ObservableObject {
               let idx = paintItems.firstIndex(where: { $0.id == id }) else { return }
         pushUndoSnapshot()
         let nat = paintItems[idx].naturalPixelSize
-        paintItems[idx].framePx.size = nat
+        let crop = paintItems[idx].cropNormalized
+        paintItems[idx].framePx.size = CGSize(
+            width: max(20, (nat.width * crop.width).rounded()),
+            height: max(20, (nat.height * crop.height).rounded())
+        )
         if paintItems[idx].framePx.maxX > paintBoardSize.width || paintItems[idx].framePx.maxY > paintBoardSize.height {
             let oldSize = paintBoardSize
             let newSize = CGSize(
@@ -780,7 +843,7 @@ final class EditorViewModel: ObservableObject {
         let currentCount = NSPasteboard.general.changeCount
         guard currentCount != lastObservedPasteboardChangeCount else { return }
         lastObservedPasteboardChangeCount = currentCount
-        if CaptureService.readClipboardImage() != nil {
+        if CaptureService.hasClipboardImage() {
             withAnimation(.easeOut(duration: 0.2)) {
                 hasPendingClipboardImage = true
             }
@@ -798,16 +861,28 @@ final class EditorViewModel: ObservableObject {
         }
     }
 
-    func setNewImage(_ image: NSImage, sourceLabel: String? = nil, recordHistory: Bool = true, fromSnap: Bool = false) {
+    func setNewImage(_ image: NSImage, sourceLabel: String? = nil, recordHistory: Bool = true, fromSnap: Bool = false, cachedAnalysis: ImageAnalysisResult? = nil) {
         cancelInlineTextEdit()
         hasPendingClipboardImage = false
         lastObservedPasteboardChangeCount = NSPasteboard.general.changeCount
 
+        let computedAnalysis: ImageAnalysisResult?
+        if workspaceMode == .paint {
+            computedAnalysis = cachedAnalysis
+        } else {
+            computedAnalysis = cachedAnalysis ?? ImageAnalyzer.analyze(image)
+        }
+
         if recordHistory {
-            let entry = HistoryEntry(image: image, label: sourceLabel ?? "Capture", timestamp: Date())
+            let entry = HistoryEntry(
+                image: image,
+                analysis: computedAnalysis,
+                label: sourceLabel ?? "Capture",
+                timestamp: Date()
+            )
             history.insert(entry, at: 0)
-            if history.count > 12 {
-                history.removeLast(history.count - 12)
+            if history.count > 6 {
+                history.removeLast(history.count - 6)
             }
         }
 
@@ -817,10 +892,11 @@ final class EditorViewModel: ObservableObject {
             return
         }
 
+        isBatchingUpdates = true
         self.paintItems.removeAll()
         self.selectedPaintItemID = nil
         self.sourceImage = image
-        self.analysis = ImageAnalyzer.analyze(image)
+        self.analysis = computedAnalysis ?? ImageAnalyzer.analyze(image)
         self.settings.manualCropRectNormalized = nil
         if activeTool == .crop {
             activeTool = .select
@@ -834,6 +910,7 @@ final class EditorViewModel: ObservableObject {
         self.zoomLevel = 1.0
         self.panOffset = .zero
         self.isPeekingOriginal = false
+        isBatchingUpdates = false
 
         refreshPreview()
 
@@ -860,10 +937,11 @@ final class EditorViewModel: ObservableObject {
         let cleanLabel = entry.label.hasPrefix("Loaded ")
             ? String(entry.label.dropFirst("Loaded ".count))
             : entry.label
-        setNewImage(entry.image, sourceLabel: "Restored \(cleanLabel)", recordHistory: false)
+        setNewImage(entry.image, sourceLabel: "Restored \(cleanLabel)", recordHistory: false, cachedAnalysis: entry.analysis)
     }
 
     func refreshPreview() {
+        guard !isBatchingUpdates else { return }
         if isPeekingOriginal {
             self.previewImage = sourceImage
             let origW = Int(analysis.originalPixelSize.width.rounded())
@@ -1007,10 +1085,12 @@ final class EditorViewModel: ObservableObject {
     // MARK: - Quick Framing Presets
 
     func applyQuickFraming(padding: Double, inset: Double, radius: Double, shadow: Double) {
-        settings.padding = padding
-        settings.inset = inset
-        settings.cornerRadius = radius
-        settings.shadowIntensity = shadow
+        var next = settings
+        next.padding = padding
+        next.inset = inset
+        next.cornerRadius = radius
+        next.shadowIntensity = shadow
+        settings = next
     }
 
     // MARK: - Interactive Crop Tool (Supports Both Full Canvas & Per-Screenshot Crop in Paint Mode)
@@ -1235,14 +1315,17 @@ final class EditorViewModel: ObservableObject {
            analysis.originalPixelSize.width > 1,
            analysis.originalPixelSize.height > 1 {
             pushUndoSnapshot()
-            let du = dxPixels / analysis.originalPixelSize.width
-            let dv = dyPixels / analysis.originalPixelSize.height
+            let rawDu = dxPixels / analysis.originalPixelSize.width
+            let rawDv = dyPixels / analysis.originalPixelSize.height
             var item = annotations[idx]
-            item.start = CGPoint(x: min(1.0, max(0.0, item.start.x + du)), y: min(1.0, max(0.0, item.start.y + dv)))
-            item.end = CGPoint(x: min(1.0, max(0.0, item.end.x + du)), y: min(1.0, max(0.0, item.end.y + dv)))
+            let bbox = item.normalizedBoundingBox
+            let du = min(1.0 - bbox.maxX, max(-bbox.minX, rawDu))
+            let dv = min(1.0 - bbox.maxY, max(-bbox.minY, rawDv))
+            item.start = CGPoint(x: item.start.x + du, y: item.start.y + dv)
+            item.end = CGPoint(x: item.end.x + du, y: item.end.y + dv)
             if case .freehand(let pts, let style) = item.kind {
                 item.kind = .freehand(
-                    points: pts.map { CGPoint(x: min(1.0, max(0.0, $0.x + du)), y: min(1.0, max(0.0, $0.y + dv))) },
+                    points: pts.map { CGPoint(x: $0.x + du, y: $0.y + dv) },
                     style: style
                 )
             }
@@ -1264,8 +1347,11 @@ final class EditorViewModel: ObservableObject {
         if let id = selectedAnnotationID,
            let item = annotations.first(where: { $0.id == id }) {
             pushUndoSnapshot()
-            let offsetU = 24.0 / max(200.0, analysis.originalPixelSize.width)
-            let offsetV = 24.0 / max(200.0, analysis.originalPixelSize.height)
+            let rawOffsetU = 24.0 / max(200.0, analysis.originalPixelSize.width)
+            let rawOffsetV = 24.0 / max(200.0, analysis.originalPixelSize.height)
+            let bbox = item.normalizedBoundingBox
+            let offsetU = (bbox.maxX + rawOffsetU <= 1.0) ? rawOffsetU : max(-bbox.minX, -rawOffsetU)
+            let offsetV = (bbox.maxY + rawOffsetV <= 1.0) ? rawOffsetV : max(-bbox.minY, -rawOffsetV)
             var newKind = item.kind
             if case .counter = item.kind {
                 let nextNum = annotations.reduce(0) { acc, existing in
@@ -1276,14 +1362,14 @@ final class EditorViewModel: ObservableObject {
             }
             if case .freehand(let pts, let style) = item.kind {
                 newKind = .freehand(
-                    points: pts.map { CGPoint(x: min(0.99, $0.x + offsetU), y: min(0.99, $0.y + offsetV)) },
+                    points: pts.map { CGPoint(x: $0.x + offsetU, y: $0.y + offsetV) },
                     style: style
                 )
             }
             let clone = AnnotationItem(
                 kind: newKind,
-                start: CGPoint(x: min(0.98, item.start.x + offsetU), y: min(0.98, item.start.y + offsetV)),
-                end: CGPoint(x: min(0.99, item.end.x + offsetU), y: min(0.99, item.end.y + offsetV)),
+                start: CGPoint(x: item.start.x + offsetU, y: item.start.y + offsetV),
+                end: CGPoint(x: item.end.x + offsetU, y: item.end.y + offsetV),
                 color: item.nsColor,
                 strokeWidth: item.strokeWidth,
                 fontSize: item.fontSize
@@ -1301,6 +1387,7 @@ final class EditorViewModel: ObservableObject {
             var copy = PaintScreenshotItem(
                 image: pItem.image,
                 framePx: pItem.framePx.offsetBy(dx: 36, dy: 36),
+                cropNormalized: pItem.cropNormalized,
                 label: pItem.label + " Copy"
             )
             if copy.framePx.maxX > paintBoardSize.width || copy.framePx.maxY > paintBoardSize.height {
@@ -1466,7 +1553,7 @@ final class EditorViewModel: ObservableObject {
 
                 let nextSize = CGSize(width: newW, height: newH)
                 if nextSize != paintBoardSize {
-                    if shiftX != 0 || shiftY != 0 {
+                    if edge == .left || edge == .top || shiftX != 0 || shiftY != 0 {
                         paintItems = boardResizeBaseItems.map { item in
                             var copy = item
                             copy.framePx.origin.x += shiftX
@@ -1474,6 +1561,7 @@ final class EditorViewModel: ObservableObject {
                             return copy
                         }
                     }
+                    isBatchingUpdates = true
                     annotations = boardResizeBaseAnnotations.map { ann in
                         var copy = ann
                         copy.start = CGPoint(
@@ -1498,7 +1586,8 @@ final class EditorViewModel: ObservableObject {
                         return copy
                     }
                     paintBoardSize = nextSize
-                    rebuildPaintBoardComposite()
+                    isBatchingUpdates = false
+                    rebuildPaintBoardComposite(previewOnly: true)
                 }
                 return
 
@@ -1517,7 +1606,7 @@ final class EditorViewModel: ObservableObject {
                 let (snappedOrigin, guide) = snapPaintItemOrigin(proposedFrame: proposed, movingID: pID)
                 activeAlignmentGuide = guide
                 paintItems[pIdx].framePx.origin = snappedOrigin
-                rebuildPaintBoardComposite()
+                rebuildPaintBoardComposite(previewOnly: true)
                 return
 
             case .resizePaintItemCorner(let pID, let moveMinX, let moveMinY):
@@ -1552,7 +1641,7 @@ final class EditorViewModel: ObservableObject {
                     width: max(40, (newMaxX - newMinX).rounded()),
                     height: max(40, (newMaxY - newMinY).rounded())
                 )
-                rebuildPaintBoardComposite()
+                rebuildPaintBoardComposite(previewOnly: true)
                 return
 
             default:
@@ -1574,17 +1663,32 @@ final class EditorViewModel: ObservableObject {
                 return
             case .moveWhole:
                 guard let origStart = movingOriginalStart, let origEnd = movingOriginalEnd else { return }
-                updated.start = CGPoint(
-                    x: min(1.0, max(0.0, origStart.x + dx)),
-                    y: min(1.0, max(0.0, origStart.y + dy))
-                )
-                updated.end = CGPoint(
-                    x: min(1.0, max(0.0, origEnd.x + dx)),
-                    y: min(1.0, max(0.0, origEnd.y + dy))
-                )
+                let origBox: CGRect
+                if case .freehand = updated.kind, let origPts = movingOriginalFreehandPoints, !origPts.isEmpty {
+                    var minX = origPts[0].x, maxX = origPts[0].x
+                    var minY = origPts[0].y, maxY = origPts[0].y
+                    for p in origPts {
+                        if p.x < minX { minX = p.x }
+                        if p.x > maxX { maxX = p.x }
+                        if p.y < minY { minY = p.y }
+                        if p.y > maxY { maxY = p.y }
+                    }
+                    origBox = CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+                } else {
+                    origBox = CGRect(
+                        x: min(origStart.x, origEnd.x),
+                        y: min(origStart.y, origEnd.y),
+                        width: abs(origEnd.x - origStart.x),
+                        height: abs(origEnd.y - origStart.y)
+                    )
+                }
+                let clampedDX = min(1.0 - origBox.maxX, max(-origBox.minX, dx))
+                let clampedDY = min(1.0 - origBox.maxY, max(-origBox.minY, dy))
+                updated.start = CGPoint(x: origStart.x + clampedDX, y: origStart.y + clampedDY)
+                updated.end = CGPoint(x: origEnd.x + clampedDX, y: origEnd.y + clampedDY)
                 if case .freehand(_, let style) = updated.kind, let origPts = movingOriginalFreehandPoints {
                     updated.kind = .freehand(
-                        points: origPts.map { CGPoint(x: min(1.0, max(0.0, $0.x + dx)), y: min(1.0, max(0.0, $0.y + dy))) },
+                        points: origPts.map { CGPoint(x: $0.x + clampedDX, y: $0.y + clampedDY) },
                         style: style
                     )
                 }
@@ -1789,6 +1893,14 @@ final class EditorViewModel: ObservableObject {
         }
         let endUV = mapper.sourceNormalized(fromLocalCanvasPoint: effectiveEndLocal)
 
+        let endedPaintBoardDrag: Bool
+        switch currentDragAction {
+        case .resizePaintBoard, .movePaintItem, .resizePaintItemCorner:
+            endedPaintBoardDrag = didPushUndoForCurrentDrag
+        default:
+            endedPaintBoardDrag = false
+        }
+
         defer {
             dragStartSourcePoint = nil
             movingOriginalStart = nil
@@ -1805,6 +1917,10 @@ final class EditorViewModel: ObservableObject {
             currentDragAction = .none
             cropOriginalBox = nil
             cropDragAction = .none
+            draftAnnotation = nil
+            if endedPaintBoardDrag {
+                rebuildPaintBoardComposite(previewOnly: false)
+            }
             CursorManager.apply(resolveHoverCursor(at: endLocal, mapper: mapper))
         }
 
@@ -2070,6 +2186,7 @@ final class EditorViewModel: ObservableObject {
                 }
             case .freehand(let pts, _):
                 guard pts.count >= 2 else { continue }
+                guard item.normalizedBoundingBox.insetBy(dx: -0.025, dy: -0.025).contains(uv) else { continue }
                 for i in 0..<(pts.count - 1) {
                     if distanceToSegment(p: uv, a: pts[i], b: pts[i + 1]) < 0.022 {
                         return item.id
@@ -2262,15 +2379,30 @@ final class EditorViewModel: ObservableObject {
         }
     }
 
+    private var lastStyleUndoTimestamp: Date = .distantPast
+
+    private func pushUndoSnapshotForStyleEdit(coalesce: Bool = false) {
+        let now = Date()
+        if coalesce && now.timeIntervalSince(lastStyleUndoTimestamp) < 0.45 {
+            lastStyleUndoTimestamp = now
+            return
+        }
+        lastStyleUndoTimestamp = now
+        pushUndoSnapshot()
+    }
+
     private func applyColorToSelectionIfNeeded() {
         guard let id = selectedAnnotationID,
               let idx = annotations.firstIndex(where: { $0.id == id }) else { return }
+        pushUndoSnapshotForStyleEdit(coalesce: true)
         annotations[idx].setColor(annotationColor)
     }
 
     private func applyStrokeToSelectionIfNeeded() {
         guard let id = selectedAnnotationID,
               let idx = annotations.firstIndex(where: { $0.id == id }) else { return }
+        guard annotations[idx].strokeWidth != strokeWidth else { return }
+        pushUndoSnapshotForStyleEdit(coalesce: true)
         annotations[idx].strokeWidth = strokeWidth
     }
 
@@ -2278,35 +2410,57 @@ final class EditorViewModel: ObservableObject {
         guard let id = selectedAnnotationID,
               let idx = annotations.firstIndex(where: { $0.id == id }),
               case .text = annotations[idx].kind else { return }
+        guard annotations[idx].fontSize != textFontSize else { return }
+        pushUndoSnapshotForStyleEdit(coalesce: true)
         annotations[idx].fontSize = textFontSize
     }
 
     private func applyRedactStyleToSelectionIfNeeded() {
         guard let id = selectedAnnotationID,
               let idx = annotations.firstIndex(where: { $0.id == id }),
-              case .redact = annotations[idx].kind else { return }
+              case .redact(let existingStyle) = annotations[idx].kind,
+              existingStyle != redactStyle else { return }
+        pushUndoSnapshotForStyleEdit()
         annotations[idx].kind = .redact(style: redactStyle)
     }
 
     private func applyShapeToSelectionIfNeeded() {
         guard let id = selectedAnnotationID,
               let idx = annotations.firstIndex(where: { $0.id == id }),
-              case .shape = annotations[idx].kind else { return }
+              case .shape(let existingKind, let existingFill) = annotations[idx].kind,
+              existingKind != shapeKind || existingFill != shapeFillStyle else { return }
+        pushUndoSnapshotForStyleEdit()
         annotations[idx].kind = .shape(kind: shapeKind, fillStyle: shapeFillStyle)
     }
 
     private func applyFreehandStyleToSelectionIfNeeded() {
         guard let id = selectedAnnotationID,
               let idx = annotations.firstIndex(where: { $0.id == id }),
-              case .freehand(let pts, _) = annotations[idx].kind else { return }
+              case .freehand(let pts, let existingStyle) = annotations[idx].kind,
+              existingStyle != drawBrushStyle else { return }
+        pushUndoSnapshotForStyleEdit()
         annotations[idx].kind = .freehand(points: pts, style: drawBrushStyle)
     }
 
     private func applyTextBgStyleToSelectionIfNeeded() {
         guard let id = selectedAnnotationID,
               let idx = annotations.firstIndex(where: { $0.id == id }),
-              case .text(let str, _) = annotations[idx].kind else { return }
+              case .text(let str, let existingStyle) = annotations[idx].kind,
+              existingStyle != textBgStyle else { return }
+        pushUndoSnapshotForStyleEdit()
         annotations[idx].kind = .text(content: str, bgStyle: textBgStyle)
+    }
+
+    private func syncSettingsFromPaintBoardFill(_ fill: PaintBoardFill) {
+        isRestoringPreferences = true
+        defer { isRestoringPreferences = false }
+        switch fill {
+        case .solid(let r, let g, let b):
+            settings.backgroundMode = .solid
+            settings.solidColor = Color(.sRGB, red: r, green: g, blue: b, opacity: 1.0)
+        case .clear:
+            settings.backgroundMode = .transparent
+        }
     }
 
     private func captureCurrentUndoState() -> CanvasUndoState {
@@ -2322,9 +2476,11 @@ final class EditorViewModel: ObservableObject {
 
     private func restoreUndoState(_ state: CanvasUndoState) {
         if workspaceMode == .paint {
+            isBatchingUpdates = true
             paintBoardSize = state.paintBoardSize
             paintItems = state.paintItems
             paintBoardFill = state.paintBoardFill
+            syncSettingsFromPaintBoardFill(state.paintBoardFill)
             paintItemStyle = state.paintItemStyle
             annotations = state.annotations
             if let restoredSel = state.selectedPaintItemID, paintItems.contains(where: { $0.id == restoredSel }) {
@@ -2332,6 +2488,7 @@ final class EditorViewModel: ObservableObject {
             } else {
                 selectedPaintItemID = paintItems.last?.id
             }
+            isBatchingUpdates = false
             rebuildPaintBoardComposite()
         } else {
             annotations = state.annotations
@@ -2340,21 +2497,26 @@ final class EditorViewModel: ObservableObject {
     }
 
     func pushUndoSnapshot() {
+        let cap = (workspaceMode == .paint) ? 20 : 40
         undoStack.append(captureCurrentUndoState())
-        if undoStack.count > 40 { undoStack.removeFirst() }
+        if undoStack.count > cap { undoStack.removeFirst(undoStack.count - cap) }
         redoStack.removeAll()
     }
 
     func undoAnnotation() {
         if isInlineTextEditing { cancelInlineTextEdit(); return }
         guard let prev = undoStack.popLast() else { return }
+        let cap = (workspaceMode == .paint) ? 20 : 40
         redoStack.append(captureCurrentUndoState())
+        if redoStack.count > cap { redoStack.removeFirst(redoStack.count - cap) }
         restoreUndoState(prev)
     }
 
     func redoAnnotation() {
         guard let next = redoStack.popLast() else { return }
+        let cap = (workspaceMode == .paint) ? 20 : 40
         undoStack.append(captureCurrentUndoState())
+        if undoStack.count > cap { undoStack.removeFirst(undoStack.count - cap) }
         restoreUndoState(next)
     }
 
@@ -2385,21 +2547,25 @@ final class EditorViewModel: ObservableObject {
 
     // MARK: - Async VisionKit OCR & 1-Click Auto-Redaction
 
-    private func ensureOCRScannedAsync() async -> OCRScanOutput {
+    private func ensureOCRScannedAsync() async -> OCRScanOutput? {
+        ensureFullResPaintCompositeIfNeeded()
         if let cached = latestOCR { return cached }
-        guard let cg = ImageAnalyzer.cgImage(from: sourceImage) else {
+        let capturedSource = sourceImage
+        guard let cg = ImageAnalyzer.cgImage(from: capturedSource) else {
             return OCRScanOutput(fullText: "", lines: [], sensitiveMatches: [])
         }
         isScanningOCR = true
         let scanned = await VisionService.scanCGImageAsync(cg)
         isScanningOCR = false
+        // Discard stale OCR results if the user switched/pasted a different image while Vision was scanning.
+        guard self.sourceImage === capturedSource else { return nil }
         latestOCR = scanned
         return scanned
     }
 
     func autoRedactSensitiveData() {
         Task {
-            let scan = await ensureOCRScannedAsync()
+            guard let scan = await ensureOCRScannedAsync() else { return }
             guard !scan.sensitiveMatches.isEmpty else {
                 if scan.lines.isEmpty {
                     showToast("VisionKit found no text in this image")
@@ -2409,13 +2575,12 @@ final class EditorViewModel: ObservableObject {
                 return
             }
 
-            pushUndoSnapshot()
-            var addedCount = 0
+            var newItems: [AnnotationItem] = []
             var categories = Set<String>()
 
             let solidBarColor = (redactStyle == .solid)
                 ? NSColor(srgbRed: 0.08, green: 0.09, blue: 0.13, alpha: 1.0)
-                : (NSColor(annotationColor).usingColorSpace(.sRGB) ?? .black)
+                : (NSColor(annotationColor).usingColorSpace(.sRGB) ?? NSColor(srgbRed: 0.08, green: 0.09, blue: 0.13, alpha: 1.0))
 
             for match in scan.sensitiveMatches {
                 let rect = match.topLeftNormalizedRect
@@ -2439,14 +2604,15 @@ final class EditorViewModel: ObservableObject {
                     strokeWidth: strokeWidth,
                     fontSize: textFontSize
                 )
-                annotations.append(item)
-                addedCount += 1
+                newItems.append(item)
                 categories.insert(match.category)
             }
 
-            if addedCount > 0 {
+            if !newItems.isEmpty {
+                pushUndoSnapshot()
+                annotations.append(contentsOf: newItems)
                 let summary = categories.sorted().joined(separator: ", ")
-                showToast("✓ Auto-Redacted \(addedCount) item\(addedCount == 1 ? "" : "s") (\(summary))")
+                showToast("✓ Auto-Redacted \(newItems.count) item\(newItems.count == 1 ? "" : "s") (\(summary))")
             } else {
                 showToast("Sensitive items are already redacted")
             }
@@ -2455,7 +2621,7 @@ final class EditorViewModel: ObservableObject {
 
     func copyAllOCRText() {
         Task {
-            let scan = await ensureOCRScannedAsync()
+            guard let scan = await ensureOCRScannedAsync() else { return }
             let text = scan.fullText.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else {
                 showToast("No recognizable text found in image")
@@ -2471,7 +2637,7 @@ final class EditorViewModel: ObservableObject {
 
     func openOCRInspector() {
         Task {
-            _ = await ensureOCRScannedAsync()
+            guard await ensureOCRScannedAsync() != nil else { return }
             isShowingOCRSheet = true
         }
     }
@@ -2593,13 +2759,13 @@ final class EditorViewModel: ObservableObject {
 
     func pinCurrentImage() {
         if isInlineTextEditing { commitInlineTextEdit() }
-        guard let pngData = CanvasRenderer.renderPNGData(
+        ensureFullResPaintCompositeIfNeeded()
+        guard let fullImage = CanvasRenderer.render(
             sourceImage: sourceImage,
             analysis: analysis,
             settings: settings,
             annotations: annotations
-        ),
-        let fullImage = NSImage(data: pngData) else {
+        ) else {
             showToast("Pin render failed")
             return
         }
@@ -2671,40 +2837,61 @@ final class EditorViewModel: ObservableObject {
     func handleDrop(providers: [NSItemProvider]) -> Bool {
         guard !providers.isEmpty else { return false }
         let supportedImageTypes: [UTType] = [.png, .jpeg, .tiff, .webP, .heic, .gif, .image]
-        let isMultiDrop = providers.count > 1
         var acceptedAny = false
 
-        if isMultiDrop && workspaceMode != .paint {
-            startNewBlankPaintBoard()
-        }
-
+        // Decode all dropped providers first before mutating Studio/Paint state so dropping non-image files never wipes the canvas.
+        var matchingProviders: [(provider: NSItemProvider, isFileURL: Bool, imageUT: UTType?)] = []
         for provider in providers {
             if provider.canLoadObject(ofClass: URL.self),
                provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                matchingProviders.append((provider, true, nil))
                 acceptedAny = true
-                _ = provider.loadObject(ofClass: URL.self) { @Sendable [weak self] url, _ in
-                    guard let url, url.isFileURL, let data = try? Data(contentsOf: url) else { return }
-                    Task { @MainActor in
-                        if let img = NSImage(data: data) {
-                            self?.setNewImage(img, sourceLabel: "Dropped \(url.lastPathComponent)")
-                        }
-                    }
-                }
-                continue
+            } else if let ut = supportedImageTypes.first(where: { provider.hasItemConformingToTypeIdentifier($0.identifier) }) {
+                matchingProviders.append((provider, false, ut))
+                acceptedAny = true
             }
+        }
+        guard acceptedAny else { return false }
 
-            // Support direct image drags from Safari, Chrome, Preview, Photos, Slack, etc. (PNG, JPEG, TIFF, WebP, HEIC, GIF)
-            for ut in supportedImageTypes where provider.hasItemConformingToTypeIdentifier(ut.identifier) {
-                acceptedAny = true
-                provider.loadDataRepresentation(forTypeIdentifier: ut.identifier) { @Sendable [weak self] data, _ in
-                    guard let data else { return }
-                    Task { @MainActor in
-                        if let img = NSImage(data: data) {
-                            self?.setNewImage(img, sourceLabel: "Dropped Image")
-                        }
-                    }
+        let group = DispatchGroup()
+        let lock = NSLock()
+        var decoded: [(index: Int, image: NSImage, label: String)] = []
+
+        for (idx, entry) in matchingProviders.enumerated() {
+            if entry.isFileURL {
+                group.enter()
+                _ = entry.provider.loadObject(ofClass: URL.self) { url, _ in
+                    defer { group.leave() }
+                    guard let url, url.isFileURL else { return }
+                    let resolvedURL = (url as NSURL).filePathURL ?? url.standardizedFileURL
+                    guard CaptureService.isImageFileURL(resolvedURL),
+                          let data = try? Data(contentsOf: resolvedURL),
+                          let img = NSImage(data: data) else { return }
+                    lock.lock()
+                    decoded.append((idx, img, "Dropped \(resolvedURL.lastPathComponent)"))
+                    lock.unlock()
                 }
-                break
+            } else if let ut = entry.imageUT {
+                group.enter()
+                entry.provider.loadDataRepresentation(forTypeIdentifier: ut.identifier) { data, _ in
+                    defer { group.leave() }
+                    guard let data, let img = NSImage(data: data) else { return }
+                    lock.lock()
+                    decoded.append((idx, img, "Dropped Image"))
+                    lock.unlock()
+                }
+            }
+        }
+
+        group.notify(queue: .main) { [weak self] in
+            guard let self else { return }
+            let ordered = decoded.sorted { $0.index < $1.index }
+            guard !ordered.isEmpty else { return }
+            if ordered.count > 1 && self.workspaceMode != .paint {
+                self.startNewBlankPaintBoard()
+            }
+            for item in ordered {
+                self.setNewImage(item.image, sourceLabel: item.label)
             }
         }
 
@@ -2733,6 +2920,7 @@ final class EditorViewModel: ObservableObject {
 
     func copyOutputToClipboard() {
         if isInlineTextEditing { commitInlineTextEdit() }
+        ensureFullResPaintCompositeIfNeeded()
         guard let pngData = CanvasRenderer.renderPNGData(
             sourceImage: sourceImage,
             analysis: analysis,
@@ -2765,6 +2953,7 @@ final class EditorViewModel: ObservableObject {
 
     func saveOutputToDisk(forceSavePanel: Bool = false) {
         if isInlineTextEditing { commitInlineTextEdit() }
+        ensureFullResPaintCompositeIfNeeded()
         guard let exportData = CanvasRenderer.renderExportData(
             sourceImage: sourceImage,
             analysis: analysis,
@@ -2794,6 +2983,7 @@ final class EditorViewModel: ObservableObject {
 
     func makeDragItemProvider() -> NSItemProvider {
         if isInlineTextEditing { commitInlineTextEdit() }
+        ensureFullResPaintCompositeIfNeeded()
         guard let exportData = CanvasRenderer.renderExportData(
             sourceImage: sourceImage,
             analysis: analysis,
@@ -2821,10 +3011,8 @@ final class EditorViewModel: ObservableObject {
             }
         }
 
-        let formatter = DateFormatter()
-        formatter.dateFormat = "HHmmss"
         let tempURL = dragDir
-            .appendingPathComponent("tinta-\(formatter.string(from: Date())).\(ext)")
+            .appendingPathComponent("tinta-\(Self.dragTimeFormatter.string(from: Date())).\(ext)")
         try? exportData.write(to: tempURL, options: .atomic)
 
         if let provider = NSItemProvider(contentsOf: tempURL) {
@@ -2840,26 +3028,36 @@ final class EditorViewModel: ObservableObject {
         return fallback
     }
 
+    private static let dragTimeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HHmmss"
+        return f
+    }()
+
     func resetStyleControls() {
         if workspaceMode == .paint {
+            isBatchingUpdates = true
             isRestoringPreferences = true
-            settings.padding = 0
-            settings.inset = 0
-            settings.cornerRadius = 0
-            settings.shadowIntensity = 0
-            settings.imageScale = 100
-            settings.autoBalance = false
-            settings.manualCropRectNormalized = nil
-            settings.aspectRatio = .auto
-            settings.windowChrome = .none
-            settings.backgroundMode = .solid
-            settings.solidColor = .white
+            var paintSettings = settings
+            paintSettings.padding = 0
+            paintSettings.inset = 0
+            paintSettings.cornerRadius = 0
+            paintSettings.shadowIntensity = 0
+            paintSettings.imageScale = 100
+            paintSettings.autoBalance = false
+            paintSettings.manualCropRectNormalized = nil
+            paintSettings.aspectRatio = .auto
+            paintSettings.windowChrome = .none
+            paintSettings.backgroundMode = .solid
+            paintSettings.solidColor = .white
+            settings = paintSettings
             isRestoringPreferences = false
             paintBoardFill = .white
             cropDraftNormalized = Self.defaultCenteredCropRect
             zoomLevel = 1.0
             panOffset = .zero
             if activeTool == .crop { activeTool = .select }
+            isBatchingUpdates = false
             rebuildPaintBoardComposite()
             showToast("Reset Plain White Paint Board")
             return

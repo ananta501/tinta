@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import ImageIO
 import UniformTypeIdentifiers
 
 enum CaptureMode: Sendable {
@@ -45,9 +46,35 @@ func runExternalProcessAsync(executablePath: String, arguments: [String]) async 
     }
 }
 
+private final class LazyTIFFPasteboardProvider: NSObject, NSPasteboardItemDataProvider {
+    private let pngData: Data
+    private let image: NSImage
+
+    init(pngData: Data, image: NSImage) {
+        self.pngData = pngData
+        self.image = image
+        super.init()
+    }
+
+    func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType) {
+        if type == .png {
+            item.setData(pngData, forType: .png)
+        } else if type == .tiff, let tiff = image.tiffRepresentation {
+            item.setData(tiff, forType: .tiff)
+        }
+    }
+}
+
 @MainActor
 enum CaptureService {
     private(set) static var isCapturing: Bool = false
+    private static var activeClipboardProvider: LazyTIFFPasteboardProvider?
+
+    private static let exportDateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd-HHmmss"
+        return f
+    }()
 
     private static func activeVisibleStudioWindow() -> NSWindow? {
         NSApp.windows.first { win in
@@ -124,8 +151,24 @@ enum CaptureService {
         return capturedImage
     }
 
-    static func readClipboardImage(from pb: NSPasteboard = .general) -> NSImage? {
-        // Gather any Finder copied file URLs (covers modern `.fileURL` file-reference URLs and legacy `NSFilenamesPboardType`).
+    /// Lightweight pasteboard check with zero image payload IPC reads (used on app activation).
+    static func hasClipboardImage(in pb: NSPasteboard = .general) -> Bool {
+        let candidateURLs = extractCandidateFileURLs(from: pb)
+        if !candidateURLs.isEmpty {
+            for url in candidateURLs {
+                let resolvedURL = (url as NSURL).filePathURL ?? url.standardizedFileURL
+                if isImageFileURL(resolvedURL) { return true }
+            }
+            return pb.types?.contains(.png) ?? false
+        }
+        guard let types = pb.types else { return false }
+        return types.contains(.png)
+            || types.contains(.tiff)
+            || types.contains(NSPasteboard.PasteboardType(UTType.jpeg.identifier))
+            || types.contains(NSPasteboard.PasteboardType(UTType.heic.identifier))
+    }
+
+    private static func extractCandidateFileURLs(from pb: NSPasteboard) -> [URL] {
         var candidateURLs: [URL] = []
         let urlOptions: [NSPasteboard.ReadingOptionKey: Any] = [.urlReadingFileURLsOnly: true]
         if let urls = pb.readObjects(forClasses: [NSURL.self], options: urlOptions) as? [URL] {
@@ -137,15 +180,30 @@ enum CaptureService {
         if let filenames = pb.propertyList(forType: NSPasteboard.PasteboardType("NSFilenamesPboardType")) as? [String] {
             candidateURLs.append(contentsOf: filenames.map { URL(fileURLWithPath: $0) })
         }
+        return candidateURLs
+    }
 
-        if let resolved = resolveImageFromPasteboardContents(
-            fileURLs: candidateURLs,
-            pngData: pb.data(forType: .png),
-            tiffData: pb.data(forType: .tiff)
-        ) {
-            return resolved
+    static func readClipboardImage(from pb: NSPasteboard = .general) -> NSImage? {
+        let candidateURLs = extractCandidateFileURLs(from: pb)
+
+        // Lazy resolution: check Finder image file URLs first, then `.png`, and only fetch `.tiff` if both are absent.
+        for url in candidateURLs {
+            let resolvedURL = (url as NSURL).filePathURL ?? url.standardizedFileURL
+            guard isImageFileURL(resolvedURL) else { continue }
+            if let data = try? Data(contentsOf: resolvedURL), let img = NSImage(data: data) {
+                return img
+            }
         }
+        if let pngData = pb.data(forType: .png), let img = NSImage(data: pngData) {
+            return img
+        }
+        // If Finder placed non-image file URLs (e.g. .txt, .pdf, folder) on the pasteboard,
+        // do not fall back to `.tiff` / `NSImage` which would read Finder's generic file-icon preview.
+        guard candidateURLs.isEmpty else { return nil }
 
+        if let tiffData = pb.data(forType: .tiff), let img = NSImage(data: tiffData) {
+            return img
+        }
         if let images = pb.readObjects(forClasses: [NSImage.self], options: nil) as? [NSImage],
            let first = images.first {
             return first
@@ -166,17 +224,23 @@ enum CaptureService {
                 return img
             }
         }
+        if !fileURLs.isEmpty {
+            if let data = pngData, let img = NSImage(data: data) {
+                return img
+            }
+            return nil
+        }
         if let data = pngData ?? tiffData, let img = NSImage(data: data) {
             return img
         }
         return nil
     }
 
-    private static let knownImageExtensions: Set<String> = [
+    nonisolated private static let knownImageExtensions: Set<String> = [
         "png", "jpg", "jpeg", "heic", "heif", "webp", "tiff", "tif", "gif", "bmp", "icns", "avif", "jp2"
     ]
 
-    static func isImageFileURL(_ url: URL) -> Bool {
+    nonisolated static func isImageFileURL(_ url: URL) -> Bool {
         guard url.isFileURL else { return false }
         let ext = url.pathExtension.lowercased()
         guard !ext.isEmpty else { return false }
@@ -190,10 +254,11 @@ enum CaptureService {
         let pb = NSPasteboard.general
         pb.clearContents()
         let item = NSPasteboardItem()
+        // Provide `.png` eagerly and `.tiff` lazily so 30-60 MB uncompressed TIFF is never allocated unless a legacy app requests it.
         item.setData(pngData, forType: .png)
-        if let tiff = image.tiffRepresentation {
-            item.setData(tiff, forType: .tiff)
-        }
+        let provider = LazyTIFFPasteboardProvider(pngData: pngData, image: image)
+        activeClipboardProvider = provider
+        item.setDataProvider(provider, forTypes: [.tiff])
         pb.writeObjects([item])
     }
 
@@ -225,9 +290,7 @@ enum CaptureService {
         }
         panel.canCreateDirectories = true
 
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd-HHmmss"
-        panel.nameFieldStringValue = "tinta-\(formatter.string(from: Date())).\(format.fileExtension)"
+        panel.nameFieldStringValue = "tinta-\(exportDateFormatter.string(from: Date())).\(format.fileExtension)"
 
         guard panel.runModal() == .OK, let url = panel.url else {
             return nil
@@ -254,9 +317,7 @@ enum CaptureService {
 
     static func quickSaveToDirectory(data: Data, format: ExportFormat, directoryURL: URL) -> URL? {
         try? FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd-HHmmss"
-        let baseName = "tinta-\(formatter.string(from: Date()))"
+        let baseName = "tinta-\(exportDateFormatter.string(from: Date()))"
         let ext = format.fileExtension
         var targetURL = directoryURL.appendingPathComponent("\(baseName).\(ext)")
         var suffix = 2
@@ -274,10 +335,22 @@ enum CaptureService {
 
     static func currentDesktopWallpaper() -> NSImage? {
         guard let screen = NSScreen.main ?? NSScreen.screens.first,
-              let url = NSWorkspace.shared.desktopImageURL(for: screen),
-              let data = try? Data(contentsOf: url) else {
+              let url = NSWorkspace.shared.desktopImageURL(for: screen) else {
             return nil
         }
+        // Decode desktop wallpaper at a bounded 2560px max edge instead of loading full 6K/80MB uncompressed bitmaps.
+        if let src = CGImageSourceCreateWithURL(url as CFURL, nil) {
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceShouldCacheImmediately: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 2560
+            ]
+            if let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, options as CFDictionary) {
+                return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+            }
+        }
+        guard let data = try? Data(contentsOf: url) else { return nil }
         return NSImage(data: data)
     }
 }

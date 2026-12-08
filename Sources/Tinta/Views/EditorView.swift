@@ -308,7 +308,7 @@ struct EditorView: View {
                         .fixedSize()
                 }
 
-            } else if viewModel.activeTool == .text || viewModel.isSelectedAnnotationText {
+            } else if viewModel.activeTool == .text || (viewModel.activeTool == .select && viewModel.isSelectedAnnotationText) {
                 ColorPicker("", selection: $viewModel.annotationColor, supportsOpacity: false)
                     .labelsHidden()
                     .fixedSize()
@@ -395,7 +395,7 @@ struct EditorView: View {
                     .pointingHandCursor()
                 }
 
-            } else if viewModel.activeTool == .redact || viewModel.isSelectedAnnotationRedact {
+            } else if viewModel.activeTool == .redact || (viewModel.activeTool == .select && viewModel.isSelectedAnnotationRedact) {
                 ColorPicker("", selection: $viewModel.annotationColor, supportsOpacity: false)
                     .labelsHidden()
                     .fixedSize()
@@ -439,7 +439,7 @@ struct EditorView: View {
                 }
                 .fixedSize()
 
-            } else if viewModel.activeTool == .rectangle || viewModel.isSelectedAnnotationShape {
+            } else if viewModel.activeTool == .rectangle || (viewModel.activeTool == .select && viewModel.isSelectedAnnotationShape) {
                 ColorPicker("", selection: $viewModel.annotationColor, supportsOpacity: false)
                     .labelsHidden()
                     .fixedSize()
@@ -517,7 +517,7 @@ struct EditorView: View {
                     .fixedSize()
                 }
 
-            } else if viewModel.activeTool == .freehand || viewModel.isSelectedAnnotationFreehand {
+            } else if viewModel.activeTool == .freehand || (viewModel.activeTool == .select && viewModel.isSelectedAnnotationFreehand) {
                 ColorPicker("", selection: $viewModel.annotationColor, supportsOpacity: false)
                     .labelsHidden()
                     .fixedSize()
@@ -788,7 +788,7 @@ struct EditorView: View {
                     .help("Remove selected screenshot from Paint board (⌫)")
                 }
 
-            } else {
+            } else if viewModel.activeTool != .select || viewModel.selectedAnnotationID != nil {
                 ColorPicker("", selection: $viewModel.annotationColor, supportsOpacity: false)
                     .labelsHidden()
                     .fixedSize()
@@ -918,117 +918,123 @@ struct EditorView: View {
                     ignoreCropForEditing: viewModel.isCropModeActive
                 )
                 let hitCollar: CGFloat = 16
+                let canvasOriginX = (geo.size.width - mapper.fittedCanvasFrame.width) * 0.5 + viewModel.panOffset.width
+                let canvasOriginY = (geo.size.height - mapper.fittedCanvasFrame.height) * 0.5 + viewModel.panOffset.height + stageVerticalCenterShift
 
                 ZStack {
                     if let preview = viewModel.previewImage {
                         ZStack(alignment: .topLeading) {
-                            ZStack(alignment: .topLeading) {
-                                if !viewModel.isPeekingOriginal && viewModel.settings.backgroundMode == .transparent {
-                                    TransparencyCheckerboardView(isDark: theme.isDark)
-                                        .frame(
-                                            width: mapper.fittedCanvasFrame.width,
-                                            height: mapper.fittedCanvasFrame.height
-                                        )
-                                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                                .strokeBorder(theme.hairline, lineWidth: 1)
-                                        )
-                                        .allowsHitTesting(false)
-                                }
-
-                                Image(nsImage: preview)
-                                    .resizable()
-                                    .interpolation(.high)
+                            if !viewModel.isPeekingOriginal && viewModel.settings.backgroundMode == .transparent {
+                                TransparencyCheckerboardView(isDark: theme.isDark)
                                     .frame(
                                         width: mapper.fittedCanvasFrame.width,
                                         height: mapper.fittedCanvasFrame.height
                                     )
-                                    .shadow(
-                                        color: (!viewModel.isPeekingOriginal && viewModel.settings.backgroundMode == .transparent)
-                                            ? .clear
-                                            : .black.opacity(theme.isDark ? 0.42 : 0.16),
-                                        radius: viewModel.isPaintMode ? 12 : 22,
-                                        y: viewModel.isPaintMode ? 4 : 10
+                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                            .strokeBorder(theme.hairline, lineWidth: 1)
                                     )
+                                    .allowsHitTesting(false)
+                            }
 
-                                if !viewModel.isPeekingOriginal {
-                                    if viewModel.isPaintMode && !viewModel.isCropModeActive {
-                                        paintModeCanvasOverlay(mapper: mapper, theme: theme, bleed: 12)
-                                            .frame(
-                                                width: mapper.fittedCanvasFrame.width + 24,
-                                                height: mapper.fittedCanvasFrame.height + 24
-                                            )
-                                            .offset(x: -12, y: -12)
-                                            .allowsHitTesting(false)
-                                    }
+                            Image(nsImage: preview)
+                                .resizable()
+                                .interpolation(.high)
+                                .frame(
+                                    width: mapper.fittedCanvasFrame.width,
+                                    height: mapper.fittedCanvasFrame.height
+                                )
+                                .shadow(
+                                    color: (!viewModel.isPeekingOriginal && viewModel.settings.backgroundMode == .transparent)
+                                        ? .clear
+                                        : .black.opacity(theme.isDark ? 0.42 : 0.16),
+                                    radius: viewModel.isPaintMode ? 12 : 22,
+                                    y: viewModel.isPaintMode ? 4 : 10
+                                )
+                                .overlay(alignment: .topLeading) {
+                                    if !viewModel.isPeekingOriginal {
+                                        ZStack(alignment: .topLeading) {
+                                            if viewModel.isPaintMode && !viewModel.isCropModeActive {
+                                                paintModeCanvasOverlay(mapper: mapper, theme: theme, bleed: 12)
+                                                    .frame(
+                                                        width: mapper.fittedCanvasFrame.width + 24,
+                                                        height: mapper.fittedCanvasFrame.height + 24
+                                                    )
+                                                    .offset(x: -12, y: -12)
+                                            }
 
-                                    if viewModel.isCropModeActive {
-                                        cropCanvasOverlay(mapper: mapper, theme: theme, bleed: 12)
-                                            .frame(
-                                                width: mapper.fittedCanvasFrame.width + 24,
-                                                height: mapper.fittedCanvasFrame.height + 24
-                                            )
-                                            .offset(x: -12, y: -12)
-                                            .allowsHitTesting(false)
-                                    } else {
-                                        selectionCanvasOverlay(mapper: mapper, theme: theme, bleed: 12)
-                                            .frame(
-                                                width: mapper.fittedCanvasFrame.width + 24,
-                                                height: mapper.fittedCanvasFrame.height + 24
-                                            )
-                                            .offset(x: -12, y: -12)
-                                            .allowsHitTesting(false)
+                                            if viewModel.isCropModeActive {
+                                                cropCanvasOverlay(mapper: mapper, theme: theme, bleed: 12)
+                                                    .frame(
+                                                        width: mapper.fittedCanvasFrame.width + 24,
+                                                        height: mapper.fittedCanvasFrame.height + 24
+                                                    )
+                                                    .offset(x: -12, y: -12)
+                                            } else {
+                                                selectionCanvasOverlay(mapper: mapper, theme: theme, bleed: 12)
+                                                    .frame(
+                                                        width: mapper.fittedCanvasFrame.width + 24,
+                                                        height: mapper.fittedCanvasFrame.height + 24
+                                                    )
+                                                    .offset(x: -12, y: -12)
+                                            }
+                                        }
+                                        .allowsHitTesting(false)
                                     }
                                 }
-                            }
-                            .padding(hitCollar)
-                            .contentShape(Rectangle())
-                            .onContinuousHover { phase in
-                                switch phase {
-                                case .active(let rawPt):
-                                    let localPt = CGPoint(x: rawPt.x - hitCollar, y: rawPt.y - hitCollar)
-                                    let kind = viewModel.resolveHoverCursor(at: localPt, mapper: mapper)
-                                    CursorManager.apply(kind)
-                                case .ended:
-                                    CursorManager.reset()
-                                }
-                            }
-                            .gesture(
-                                DragGesture(minimumDistance: 0)
-                                    .onChanged { value in
-                                        let sPt = CGPoint(x: value.startLocation.x - hitCollar, y: value.startLocation.y - hitCollar)
-                                        let cPt = CGPoint(x: value.location.x - hitCollar, y: value.location.y - hitCollar)
-                                        viewModel.handleCanvasDragChanged(
-                                            startLocal: sPt,
-                                            currentLocal: cPt,
-                                            mapper: mapper
-                                        )
-                                    }
-                                    .onEnded { value in
-                                        let sPt = CGPoint(x: value.startLocation.x - hitCollar, y: value.startLocation.y - hitCollar)
-                                        let ePt = CGPoint(x: value.location.x - hitCollar, y: value.location.y - hitCollar)
-                                        viewModel.handleCanvasDragEnded(
-                                            startLocal: sPt,
-                                            endLocal: ePt,
-                                            mapper: mapper
-                                        )
-                                    }
-                            )
-
-                            if !viewModel.isPeekingOriginal && viewModel.isInlineTextEditing {
-                                inlineTextEditorOverlay(mapper: mapper, theme: theme)
-                                    .offset(x: hitCollar, y: hitCollar)
-                            }
                         }
                         .frame(
-                            width: mapper.fittedCanvasFrame.width + hitCollar * 2,
-                            height: mapper.fittedCanvasFrame.height + hitCollar * 2
+                            width: mapper.fittedCanvasFrame.width,
+                            height: mapper.fittedCanvasFrame.height,
+                            alignment: .topLeading
+                        )
+                        .padding(hitCollar)
+                        .contentShape(Rectangle())
+                        .onContinuousHover { phase in
+                            switch phase {
+                            case .active(let rawPt):
+                                let localPt = CGPoint(x: rawPt.x - hitCollar, y: rawPt.y - hitCollar)
+                                let kind = viewModel.resolveHoverCursor(at: localPt, mapper: mapper)
+                                CursorManager.apply(kind)
+                            case .ended:
+                                CursorManager.reset()
+                            }
+                        }
+                        .gesture(
+                            DragGesture(minimumDistance: 0, coordinateSpace: .named("tintaCanvasStage"))
+                                .onChanged { value in
+                                    let sPt = CGPoint(x: value.startLocation.x - canvasOriginX, y: value.startLocation.y - canvasOriginY)
+                                    let cPt = CGPoint(x: value.location.x - canvasOriginX, y: value.location.y - canvasOriginY)
+                                    viewModel.handleCanvasDragChanged(
+                                        startLocal: sPt,
+                                        currentLocal: cPt,
+                                        mapper: mapper
+                                    )
+                                }
+                                .onEnded { value in
+                                    let sPt = CGPoint(x: value.startLocation.x - canvasOriginX, y: value.startLocation.y - canvasOriginY)
+                                    let ePt = CGPoint(x: value.location.x - canvasOriginX, y: value.location.y - canvasOriginY)
+                                    viewModel.handleCanvasDragEnded(
+                                        startLocal: sPt,
+                                        endLocal: ePt,
+                                        mapper: mapper
+                                    )
+                                }
                         )
                         .offset(
                             x: viewModel.panOffset.width,
                             y: viewModel.panOffset.height + stageVerticalCenterShift
                         )
+
+                        if !viewModel.isPeekingOriginal && viewModel.isInlineTextEditing {
+                            inlineTextEditorOverlay(
+                                mapper: mapper,
+                                theme: theme,
+                                stageSize: geo.size,
+                                canvasOrigin: CGPoint(x: canvasOriginX, y: canvasOriginY)
+                            )
+                        }
                     }
 
                     if viewModel.isDropTargeted {
@@ -1048,6 +1054,7 @@ struct EditorView: View {
                     }
                 }
                 .frame(width: geo.size.width, height: geo.size.height)
+                .coordinateSpace(name: "tintaCanvasStage")
                 .clipped()
             }
 
@@ -1310,22 +1317,27 @@ struct EditorView: View {
     // MARK: - Rich Floating Liquid Glass Inline Canvas Text Bar
 
     @ViewBuilder
-    private func inlineTextEditorOverlay(mapper: PreviewCoordinateMapper, theme: StudioTheme) -> some View {
+    private func inlineTextEditorOverlay(
+        mapper: PreviewCoordinateMapper,
+        theme: StudioTheme,
+        stageSize: CGSize,
+        canvasOrigin: CGPoint
+    ) -> some View {
         let localAnchor = mapper.localCanvasPoint(fromSourceNormalized: viewModel.inlineTextAnchorUV)
+        let stageAnchorX = canvasOrigin.x + localAnchor.x
+        let stageAnchorY = canvasOrigin.y + localAnchor.y
         let barWidth: CGFloat = 382
         let barHeight: CGFloat = 38
-        let placeAbove = (localAnchor.y + 58 > mapper.fittedCanvasFrame.height)
-        let targetY = placeAbove ? (localAnchor.y - barHeight - 28) : (localAnchor.y + 26)
+        let placeAbove = (stageAnchorY + 58 > stageSize.height - 44)
+        let targetY = placeAbove ? (stageAnchorY - barHeight - 28) : (stageAnchorY + 26)
 
-        let clampedX: CGFloat = (mapper.fittedCanvasFrame.width < barWidth + 16)
-            ? (mapper.fittedCanvasFrame.width - barWidth) * 0.5
-            : min(
-                max(8, localAnchor.x - barWidth / 2.0),
-                mapper.fittedCanvasFrame.width - barWidth - 8
-            )
+        let clampedX = min(
+            max(8, stageAnchorX - barWidth / 2.0),
+            max(8, stageSize.width - barWidth - 8)
+        )
         let clampedY = min(
-            max(8, targetY),
-            max(8, mapper.fittedCanvasFrame.height - barHeight - 8)
+            max(56, targetY),
+            max(56, stageSize.height - barHeight - 44)
         )
 
         HStack(spacing: 6) {
@@ -1406,8 +1418,9 @@ struct EditorView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
+        .fixedSize()
         .liquidGlass(isDark: theme.isDark, cornerRadius: 12)
-        .offset(x: clampedX, y: clampedY)
+        .position(x: clampedX + barWidth * 0.5, y: clampedY + barHeight * 0.5)
     }
 
     // MARK: - Paint Mode Overlay: MS-Paint Board Resize Grips, Selected Screenshot Frame & Snap Guides
@@ -1689,27 +1702,31 @@ struct EditorView: View {
 private struct TransparencyCheckerboardView: View {
     let isDark: Bool
 
-    var body: some View {
-        Canvas { context, size in
-            let tile: CGFloat = 14
-            let base = isDark
-                ? Color(red: 0.13, green: 0.14, blue: 0.18)
-                : Color(red: 0.955, green: 0.965, blue: 0.982)
-            let alt = isDark
-                ? Color(red: 0.19, green: 0.21, blue: 0.26)
-                : Color(red: 0.875, green: 0.892, blue: 0.922)
-            context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(base))
+    private static let darkTile: NSImage = makeTile(
+        base: NSColor(srgbRed: 0.13, green: 0.14, blue: 0.18, alpha: 1.0),
+        alt: NSColor(srgbRed: 0.19, green: 0.21, blue: 0.26, alpha: 1.0)
+    )
+    private static let lightTile: NSImage = makeTile(
+        base: NSColor(srgbRed: 0.955, green: 0.965, blue: 0.982, alpha: 1.0),
+        alt: NSColor(srgbRed: 0.875, green: 0.892, blue: 0.922, alpha: 1.0)
+    )
 
-            let cols = Int(ceil(size.width / tile))
-            let rows = Int(ceil(size.height / tile))
-            var altPath = Path()
-            for r in 0..<rows {
-                for c in 0..<cols where (r + c).isMultiple(of: 2) {
-                    altPath.addRect(CGRect(x: CGFloat(c) * tile, y: CGFloat(r) * tile, width: tile, height: tile))
-                }
-            }
-            context.fill(altPath, with: .color(alt))
+    private static func makeTile(base: NSColor, alt: NSColor) -> NSImage {
+        let tile: CGFloat = 14
+        let size = NSSize(width: tile * 2, height: tile * 2)
+        return NSImage(size: size, flipped: false) { rect in
+            base.setFill()
+            rect.fill()
+            alt.setFill()
+            NSRect(x: 0, y: 0, width: tile, height: tile).fill()
+            NSRect(x: tile, y: tile, width: tile, height: tile).fill()
+            return true
         }
+    }
+
+    var body: some View {
+        Image(nsImage: isDark ? Self.darkTile : Self.lightTile)
+            .resizable(resizingMode: .tile)
     }
 }
 
@@ -1758,8 +1775,19 @@ private struct AutoFocusNSTextField: NSViewRepresentable {
         Coordinator(self)
     }
 
+    private final class AutoFocusingField: NSTextField {
+        var onAttachedToWindow: ((NSTextField) -> Void)?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window != nil {
+                onAttachedToWindow?(self)
+            }
+        }
+    }
+
     func makeNSView(context: Context) -> NSTextField {
-        let tf = NSTextField()
+        let tf = AutoFocusingField()
         tf.placeholderString = placeholder
         tf.stringValue = text
         tf.font = .systemFont(ofSize: 12.5, weight: .medium)
@@ -1769,6 +1797,16 @@ private struct AutoFocusNSTextField: NSViewRepresentable {
         tf.focusRingType = .none
         tf.lineBreakMode = .byTruncatingHead
         tf.delegate = context.coordinator
+        tf.onAttachedToWindow = { [weak coord = context.coordinator] field in
+            guard let coord, !coord.didRequestInitialFocus, let win = field.window else { return }
+            coord.didRequestInitialFocus = true
+            DispatchQueue.main.async {
+                win.makeFirstResponder(field)
+                if let editor = field.currentEditor() {
+                    editor.selectedRange = NSRange(location: field.stringValue.utf16.count, length: 0)
+                }
+            }
+        }
         return tf
     }
 
@@ -1782,7 +1820,7 @@ private struct AutoFocusNSTextField: NSViewRepresentable {
             DispatchQueue.main.async {
                 win.makeFirstResponder(nsView)
                 if let editor = nsView.currentEditor() {
-                    editor.selectedRange = NSRange(location: nsView.stringValue.count, length: 0)
+                    editor.selectedRange = NSRange(location: nsView.stringValue.utf16.count, length: 0)
                 }
             }
         }

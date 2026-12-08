@@ -6,13 +6,13 @@
   </picture>
 </p>
 
-<h1 align="center">Tinta 1.0.1</h1>
+<h1 align="center">Tinta 1.0.2</h1>
 
 <p align="center"><strong>Screenshots, inked your way.</strong></p>
 
 <p align="center">
   <a href="#license"><img src="https://img.shields.io/badge/License-GPL--3.0--or--later-2ea44f" alt="License: GPL-3.0-or-later" /></a>
-  <a href="https://github.com/ananta501/tinta/releases/latest"><img src="https://img.shields.io/badge/Download-v1.0.1%20Universal%20macOS-2B3BFF" alt="Download Tinta v1.0.1" /></a>
+  <a href="https://github.com/ananta501/tinta/releases/latest"><img src="https://img.shields.io/badge/Download-v1.0.2%20Universal%20macOS-2B3BFF" alt="Download Tinta v1.0.2" /></a>
   <a href="#what-tinta-can-do"><img src="https://img.shields.io/badge/Price-100%25%20Free%20%C2%B7%20Zero%20Watermark-0B1240" alt="100% Free Forever" /></a>
   <a href="https://tako.id/ananta501"><img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-tako.id%2Fananta501-FF813F?logo=buy-me-a-coffee&logoColor=white" alt="Buy Me a Coffee" /></a>
 </p>
@@ -53,15 +53,16 @@ Tinta means **"ink"** in Indonesian. It's the ink you put on your screenshots.
 
 ---
 
-## What's new in 1.0.1
+## What's new in 1.0.2
 
-- **Freehand Draw Tool (`5`):** Smooth Bézier **Pen** for quick circling/sketches and translucent **Highlighter** marker that keeps text underneath crisp and readable.
-- **Pin / Float Screenshot on Top (`⌥⌘P`):** 1-click **Pin** button pops the current screenshot into a borderless Always-on-Top floating window (drag anywhere, adjust opacity on hover, double-click or `Esc` to close).
-- **Snap Full Screen (`⌥⇧3`):** Completes the native macOS capture trio (`Snap Area`, `Snap Window`, `Snap Screen`, plus `3s Timer`) — all customizable in Settings.
-- **Hide Window After Copy (`⌘C`) Toggle:** Optional Shottr/CleanShot-style flow that immediately returns focus to your previous app after copying so you can paste right away.
-- **Launch at Login (`SMAppService.mainApp`):** Native macOS 13+ toggle in Settings so global capture shortcuts stay ready automatically after restarting your Mac.
-- **Privacy-First Update Checker:** Manual **Check for Updates…** in the Menu Bar & Settings plus an opt-in launch check (off by default, zero telemetry) querying GitHub Releases.
-- **UI Polish:** Concentric `Capsule()` pill buttons inside all floating Liquid Glass capsules (`Apply Crop`, `Reset Crop`, `Edit`, `Paste`, `Download`).
+- **Reliability & Bug Fixes:**
+  - **Pin on Top Persistence:** Pinned floating windows now stay visible on top across app switches (`hidesOnDeactivate = false`).
+  - **Paint Mode & Studio Accuracy:** Fixed Paint Board edge-resize drift, left/top resize reset, Studio ↔ Paint annotation/crop round-trips, cropped item duplicate/100% scale, and bounding-box edge clamping when moving/nudging/duplicating annotations.
+  - **Rendering & OCR Safety:** Fixed overlapping Focus/Spotlight dimming, transparent card drop-shadow corner bleed, cropped redaction alignment, `ImageAnalyzer` alpha detection, Vision OCR strict weak sorting & stale-image async race, and non-RGB color fallback safety.
+  - **Input, Clipboard & UI Polish:** Ignored Finder non-image file icons on clipboard activation, added `@FocusState` to inline numeric/preset fields & window-attach auto-focus for inline text (`UTF-16` caret), fixed contextual tool capsule switching, eliminated the `12pt` Peek Original jump, added mutual exclusion for shortcut recorder pills, and made Settings (`⌘,`) scrollable on compact displays.
+- **Performance & Memory Optimizations:**
+  - **5×–15× Faster Drawing & Paint Drags:** Added base styled card caching, redaction patch caching, 100× lighter mosaic downsampling, preview-scale Paint Mode drag composites, and batched `StyleSettings` updates (eliminating 3×–12× redundant renders and slider `UserDefaults` writes).
+  - **Lower RAM & Idle Energy:** Downsampled `ImageAnalyzer` to `≤ 512px` (<1 MB vs ~59 MB on 5K), capped Recent Snaps to 6 with pre-generated thumbnails, added zero-copy clipboard activation checks + lazy `.tiff` pasteboard encoding, bounded desktop wallpaper decoding (`≤ 2560px`), O(1) tiled transparency checkerboard, and `.followsWindowActiveState` vibrancy.
 
 ---
 
@@ -140,13 +141,13 @@ Tinta means **"ink"** in Indonesian. It's the ink you put on your screenshots.
 
 - **macOS:** macOS 13.0 Ventura or newer (`13 Ventura`, `14 Sonoma`, `15 Sequoia`, `26 Tahoe+`)
 - **Architecture:** **Universal Binary** — native **Apple Silicon** (`M1–M5`, `arm64`) **and Intel** (`x86_64`)
-- **Download:** [Download Tinta 1.0.1 (Universal `.dmg` & `.zip`)](https://github.com/ananta501/tinta/releases/latest)
+- **Download:** [Download Tinta 1.0.2 (Universal `.dmg` & `.zip`)](https://github.com/ananta501/tinta/releases/latest)
 
 ### First-Launch Gatekeeper & Safe Installation
 
 Because Tinta is **100% free open-source software** signed ad-hoc (without a paid Apple Developer ID subscription), macOS adds a quarantine flag to downloaded `.dmg` / `.zip` releases on first launch:
 
-- **Option A (Recommended — `.dmg`):** Open `Tinta-1.0.1-Universal-macOS.dmg` and drag **Tinta.app** into **Applications**, then open it once and click **Open Anyway** in **System Settings → Privacy & Security**.
+- **Option A (Recommended — `.dmg`):** Open `Tinta-1.0.2-Universal-macOS.dmg` and drag **Tinta.app** into **Applications**, then open it once and click **Open Anyway** in **System Settings → Privacy & Security**.
 - **Option B (Terminal — instant, zero prompts):**
 
 ```bash
